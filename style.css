@@ -146,7 +146,7 @@ button{cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--cobalt);color:#fff}
 .err{color:var(--bad);font-size:14px;font-weight:800;min-height:20px;margin:6px 0 0}
 .del{background:none;border:0;color:var(--bad);font-weight:800;min-height:44px;width:100%;margin-top:4px}
-.catrow{display:grid;grid-template-columns:minmax(0,1fr) 128px 44px;gap:6px;align-items:center;margin:6px 0}
+.catrow{display:grid;grid-template-columns:minmax(0,1fr) 150px 44px;gap:6px;align-items:center;margin:6px 0}
 .catrow input,.catrow select{min-height:46px;border-radius:14px;border:2px solid var(--line);background:var(--card);padding:6px 10px;font-size:16px;font-weight:600;width:100%}
 .toast{position:fixed;left:50%;bottom:calc(178px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(10px);background:var(--dark);color:var(--lime);padding:11px 18px;border-radius:999px;font:600 15px var(--hd);z-index:30;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;white-space:nowrap}
 .toast.on{opacity:1;transform:translateX(-50%)}
@@ -154,3 +154,25 @@ button{cursor:pointer}
 @keyframes pop{to{transform:translate(var(--dx),var(--dy)) rotate(var(--r));opacity:0}}
 .filebtn{display:grid;place-items:center;margin-top:12px;cursor:pointer}
 .two .cta{margin-top:12px}
+.sl{margin:10px 0 4px}
+.slt{display:flex;justify-content:space-between;font-weight:800;font-size:14px}
+.slt b{font:600 18px var(--hd)}
+.slr{display:flex;align-items:center;gap:6px}
+.slr input{flex:1;height:32px;margin:0}
+.step{width:40px;height:40px;background:var(--card);font:700 22px var(--hd)}
+.prev{margin-top:14px;background:var(--card)}
+.prev h2{font-size:18px!important;flex-wrap:wrap}
+.tchip{font:800 12px Nunito;border-radius:999px;padding:4px 10px;background:var(--lime);color:var(--dark)}
+.tchip.bad{background:var(--bad);color:#fff}
+.sum{font-size:14px}
+.sum .g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:right}
+.sum .g>div{font:600 16px var(--hd);white-space:nowrap}
+.sum .g.h>div{font:800 12px Nunito,system-ui,sans-serif;color:var(--mute)}
+.sum small{display:block;font:700 11px Nunito,system-ui,sans-serif;color:var(--mute)}
+.sum .sr{padding:10px 0;border-top:1px solid var(--line)}
+.sum .k{display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:4px}
+.sum .k i{width:12px;height:12px;border-radius:4px;flex:none}
+.sum .k em{font-style:normal;color:var(--mute);font-weight:700;font-size:13px}
+.sum .tot{border-top:2px solid var(--ink)}
+.sum .neg,.sum .neg small,.sumline .neg{color:var(--bad)}
+.sumline{font-size:13px;font-weight:700;color:var(--mute);margin:8px 0 0}

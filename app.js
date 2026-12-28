@@ -149,6 +149,28 @@ function tile(b, c) {
     <b class="num">${rm0(act)}</b><small class="num">of ${rm0(bud)}</small>
     <div class="mbar"><i style="width:${p * 100}%"></i></div>${tag}</div>`;
 }
+// Month summary: budget, used and what's left for each bucket, for any split.
+function summary(c, split) {
+  const tp = BUCKETS.reduce((t, b) => t + (+split[b.k] || 0), 0);
+  let tb = 0, tu = 0;
+  const cell = (v, note, cls = '') => `<div class="${cls}">${v}${note ? `<small>${note}</small>` : ''}</div>`;
+  const rows = BUCKETS.map(b => {
+    const bud = c.income * (+split[b.k] || 0) / 100, used = c.actual[b.k], left = bud - used;
+    tb += bud; tu += used;
+    const spend = b.kind === 'spend';
+    return `<div class="sr"><div class="k"><i style="background:${b.col}"></i>${b.name}<em>${+split[b.k] || 0}%</em></div>
+      <div class="g">${cell(rm0(bud))}${cell(rm0(used))}${spend ? cell(rm0(left), left < 0 ? 'over budget' : 'to spend', left < 0 ? 'neg' : '') : cell(left <= 0 ? 'Done' : rm0(left), left <= 0 ? 'target met' : 'to save')}</div></div>`;
+  }).join('');
+  return `<div class="sum num"><div class="g h"><div>Budget</div><div>Used</div><div>Left</div></div>${rows}
+    <div class="sr tot"><div class="k">Total<em>${tp}%</em></div><div class="g">${cell(rm0(tb))}${cell(rm0(tu))}${cell(rm0(tb - tu), '', tb - tu < 0 ? 'neg' : '')}</div></div></div>
+    ${c.income ? `<p class="sumline">Income ${rm0(c.income)}${tp !== 100 ? ` · <b class="${tp > 100 ? 'neg' : ''}">${tp > 100 ? `${tp - 100}% more than your income` : `${100 - tp}% not planned yet (${rm0(c.income * (100 - tp) / 100)})`}</b>` : ''}</p>` : `<p class="sumline">Add ${longMonth(ui.ym)}'s income to see amounts.</p>`}`;
+}
+function splitPreview() {
+  const sp = {};
+  for (const b of BUCKETS) { sp[b.k] = +$('f_' + b.k).value || 0; $('pv_' + b.k).textContent = sp[b.k] + '%'; }
+  const t = BUCKETS.reduce((a, b) => a + sp[b.k], 0);
+  $('preview').innerHTML = `<h2>Preview · ${longMonth(ui.ym)} <span class="tchip ${t === 100 ? 'ok' : 'bad'}">${t === 100 ? 'Total 100%' : t > 100 ? `Total ${t}% · remove ${t - 100}%` : `Total ${t}% · add ${100 - t}%`}</span></h2>${summary(calc(ui.ym), sp)}`;
+}
 function expItem(x) {
   const r = bucketOf(x) === 'reward';
   return `<li><button class="it" data-edit="expenses" data-id="${esc(x.id)}"><span class="dot ${r ? 'reward' : ''}">${esc(initials(x.cat))}</span>
@@ -176,7 +198,8 @@ const views = {
         <div class="row num"><div><span>Income</span>${rm0(c.income)}</div><div><span>Used</span>${rm0(c.income - c.left)}</div></div>
       </div>
     </section>
-    ${c.income ? `<div class="tiles">${BUCKETS.map(b => tile(b, c)).join('')}</div>` : `<section class="card"><h2>Start your month</h2><p class="empty">Add this month's income and your four buckets light up.</p><button class="cta" data-go="addIncome">Add income</button></section>`}
+    ${c.income ? `<div class="tiles">${BUCKETS.map(b => tile(b, c)).join('')}</div>
+    <section class="card"><h2>Month summary <button class="a" data-go="split">Adjust split</button></h2>${summary(c, state.settings.split)}</section>` : `<section class="card"><h2>Start your month</h2><p class="empty">Add this month's income and your four buckets light up.</p><button class="cta" data-go="addIncome">Add income</button></section>`}
     <section class="card"><h2>Recent spending <button class="a" data-go="spend">See all</button></h2>
       ${recent.length ? `<ul class="list">${recent.map(expItem).join('')}</ul>` : '<p class="empty">Nothing yet this month. Tap the pink + to log your first one.</p>'}
     </section>
@@ -436,9 +459,10 @@ const open = {
     const S = state.settings;
     const catRows = S.cats.map((c, i) => catRow(c, i)).join('');
     openSheet('settings', null, 'Settings', [
-      '<h3 style="font-size:18px;margin-top:6px">Your split (must add up to 100%)</h3>',
-      [{id: 'commit', label: 'Expenses & Commitment %', type: 'num', value: S.split.commit}, {id: 'sav', label: 'Savings %', type: 'num', value: S.split.sav}],
-      [{id: 'reward', label: 'Self Rewards %', type: 'num', value: S.split.reward}, {id: 'ef', label: 'Emergency Fund %', type: 'num', value: S.split.ef}],
+      `<h3 style="font-size:18px;margin-top:6px">Your split</h3><p class="empty">Slide to change. The summary below updates as you go, using ${longMonth(ui.ym)}'s income.</p>
+       <div id="splitBox">${BUCKETS.map(b => `<div class="sl"><div class="slt"><span>${b.name}</span><b id="pv_${b.k}" class="num">${S.split[b.k]}%</b></div>
+         <div class="slr"><button type="button" class="ib step" data-step="${b.k}" data-d="-1" aria-label="${b.name} minus 1%">−</button><input type="range" id="f_${b.k}" min="0" max="100" step="1" value="${S.split[b.k]}" style="accent-color:${b.col === '#C8F04A' ? '#8DB31A' : b.col}" aria-label="${b.name} %"><button type="button" class="ib step" data-step="${b.k}" data-d="1" aria-label="${b.name} plus 1%">+</button></div></div>`).join('')}</div>
+       <div class="card prev" id="preview"></div>`,
       '<h3 style="font-size:18px;margin-top:18px">Starting balances</h3>',
       [{id: 'startSav', label: 'Savings already have', type: 'money', value: S.startSav}, {id: 'startEf', label: 'Emergency fund already have', type: 'money', value: S.startEf}],
       [{id: 'efMonths', label: 'Emergency goal (months)', type: 'num', value: S.efMonths}, {id: 'essentials', label: 'Monthly essentials (RM)', type: 'money', value: S.essentials}],
@@ -466,6 +490,8 @@ const open = {
       catch (err) { pending = null; $('impGo').hidden = true; $('impMsg').textContent = "That file isn't a My Money backup."; }
     };
     $('impGo').onclick = () => { if (!pending) return; restore(pending); closeSheet(); toast('Backup restored'); };
+    $('splitBox').addEventListener('input', splitPreview);
+    splitPreview();
     $('addCat').onclick = () => { $('cats').insertAdjacentHTML('beforeend', catRow({name: '', b: 'need'}, Date.now())); $('cats').lastElementChild.querySelector('input').focus(); };
   },
 };
@@ -477,7 +503,7 @@ $('prev').onclick = () => shiftMonth(-1);
 $('next').onclick = () => shiftMonth(1);
 $('gear').onclick = () => open.settings();
 $('fab').onclick = () => open.expenses();
-const go = {addIncome: () => open.income(), addDebt: () => open.debts(), addDeposit: () => open.savings(), addGoal: () => open.goals(), spend: () => { ui.tab = 'spend'; render(); scrollTo(0, 0); }};
+const go = {split: () => open.settings(), addIncome: () => open.income(), addDebt: () => open.debts(), addDeposit: () => open.savings(), addGoal: () => open.goals(), spend: () => { ui.tab = 'spend'; render(); scrollTo(0, 0); }};
 document.addEventListener('click', async e => {
   const t = e.target.closest('button');
   if (!t) { if (e.target === $('scrim')) closeSheet(); return; }
@@ -488,6 +514,7 @@ document.addEventListener('click', async e => {
   else if (d.filter) { ui.filter = d.filter; render(); }
   else if ('close' in d) closeSheet();
   else if ('rmcat' in d) t.parentElement.remove();
+  else if (d.step) { const r = $('f_' + d.step); r.value = Math.min(100, Math.max(0, +r.value + +d.d)); splitPreview(); }
   else if (d.val !== undefined) { const seg = t.parentElement; seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === t)); $('f_' + seg.dataset.seg).value = d.val; }
   else if (d.pay || d.unpay) {
     const x = find('debts', d.pay || d.unpay); if (!x) return;
