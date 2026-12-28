@@ -147,7 +147,21 @@ function cardInfo(c) {
   return {cy, stmt, paid, spentCycle, os, toPay, due, dueIn: daysTo(due), stale: !!c.stmtFor && c.stmtFor < cy.last,
     limit, avail: limit ? limit - os : 0, util: limit ? Math.min(Math.max(os / limit, 0), 1) : 0};
 }
-const payLabel = x => x.method === 'Credit Card' ? cardLabel(state.cards.find(c => c.id === x.cardId)) : x.method === 'Debit Card' && x.bank ? `${x.bank} debit` : x.method || '';
+const payLabel = x => x.method === 'Credit Card' ? cardLabel(state.cards.find(c => c.id === x.cardId)) : x.method === 'Debit Card' && x.bank ? `${x.bank} debit` : x.method === 'Online Transfer' && x.bank ? `${x.bank} transfer` : x.method || '';
+// Where the money came from: grouped by bank (debit, transfer and that bank's credit cards together), else by method.
+function bySource(items) {
+  const g = {};
+  for (const {amount, method, bank, cardId} of items) {
+    let key, part;
+    if (method === 'Credit Card') { const c = state.cards.find(k => k.id === cardId); key = c?.bank || 'Credit card'; part = c ? `${c.name || 'Credit card'} (credit)` : 'Credit card'; }
+    else if (BANK_METHODS.includes(method) && bank) { key = bank; part = method === 'Debit Card' ? 'Debit card' : 'Transfer'; }
+    else { key = method || 'Other'; part = ''; }
+    const o = g[key] ||= {name: key, total: 0, n: 0, bank: !!(bank || method === 'Credit Card'), parts: {}};
+    o.total += +amount || 0; o.n++;
+    if (part) o.parts[part] = (o.parts[part] || 0) + (+amount || 0);
+  }
+  return Object.values(g).sort((a, b) => b.total - a.total);
+}
 function billState(b, ym) {
   if (b.paid?.[ym]) return {paid: true, txt: 'Paid', cls: 'ok'};
   const due = iso(onDay(+ym.slice(0, 4), +ym.slice(5) - 1, b.due || 1)), n = daysTo(due);
@@ -311,6 +325,10 @@ const views = {
     const max = cats[0]?.[1].v || 1, total = sum(list);
     const groups = {};
     for (const x of sortDesc(list)) (groups[x.date] ||= []).push(x);
+    const billItems = state.bills.filter(b => b.paid?.[ui.ym] && (ui.filter === 'all' || (b.b || 'need') === ui.filter))
+      .map(b => ({amount: +b.paid[ui.ym].amount || 0, method: b.method, bank: b.bank, cardId: b.paid[ui.ym].card || b.cardId}));
+    const src = bySource([...list, ...billItems]), srcTot = src.reduce((t, o) => t + o.total, 0) || 1;
+    const srcCols = ['', 'reward', 'lime', 'aqua', 'peri'];
     const chip = (k, l) => `<button class="chip" data-filter="${k}" aria-pressed="${ui.filter === k}">${l}</button>`;
     return `
     <section class="hero pink"><small>Spent in ${longMonth(ui.ym)}${ui.filter === 'need' ? ' · Commitment' : ui.filter === 'reward' ? ' · Self Rewards' : ''}</small>
@@ -319,6 +337,12 @@ const views = {
     </section>
     <div class="chips">${chip('all', 'All')}${chip('need', 'Commitment')}${chip('reward', 'Self Rewards')}</div>
     ${cats.length ? `<section class="card"><h2>Where it went</h2>${cats.map(([k, o]) => `<div class="cat"><span>${esc(k)}</span><b class="num">${rm(o.v)}</b><div class="mbar"><i class="${o.b === 'reward' ? 'reward' : 'commit'}" style="width:${o.v / max * 100}%"></i></div></div>`).join('')}</section>` : ''}
+    ${src.length ? `<section class="card"><h2>By payment</h2>${src.map((o, i) => `<div class="src">
+      <span class="dot ${srcCols[i % 5]}">${esc(o.bank ? initials(o.name) : o.name === 'Cash' ? 'RM' : initials(o.name))}</span>
+      <div class="m"><div class="t"><b>${esc(o.name)}</b><b class="num">${rm(o.total)}</b></div>
+        <div class="mbar"><i style="width:${o.total / srcTot * 100}%"></i></div>
+        <small class="num">${pctTxt(o.total / srcTot)}% · ${o.n} payment${o.n > 1 ? 's' : ''}${Object.keys(o.parts).length ? ' · ' + Object.entries(o.parts).map(([k, v]) => `${esc(k)} ${rm0(v)}`).join(' · ') : ''}</small></div></div>`).join('')}
+      <p class="empty">Includes ${longMonth(ui.ym)}'s spending and paid bills${ui.filter !== 'all' ? ' in this bucket' : ''}. Loan instalments aren't included.</p></section>` : ''}
     <section class="card"><h2>Every ringgit</h2>
       ${list.length ? Object.entries(groups).map(([d, xs]) => `<div class="day">${fmtDay(d)} · ${rm(sum(xs))}</div><ul class="list">${xs.map(expItem).join('')}</ul>`).join('') : '<p class="empty">No expenses here yet. Tap + to add one.</p>'}
       <p class="empty">Loan instalments go in Debts and monthly subscriptions in Bills, so they aren't counted twice.</p>
@@ -524,11 +548,12 @@ const payFields = x => [
 ];
 function wirePay() {
   const m = $('f_method'); if (!m) return;
-  const upd = () => { const v = m.value; $('w_bank').hidden = v !== 'Debit Card'; $('w_card').hidden = v !== 'Credit Card' || !state.cards.length; $('w_nocard').hidden = !(v === 'Credit Card' && !state.cards.length); };
+  const upd = () => { const v = m.value; $('w_bank').hidden = !BANK_METHODS.includes(v); $('w_card').hidden = v !== 'Credit Card' || !state.cards.length; $('w_nocard').hidden = !(v === 'Credit Card' && !state.cards.length); };
   m.addEventListener('change', upd); upd();
 }
-const payOf = v => ({method: v.method, bank: v.method === 'Debit Card' ? v.bank : '', cardId: v.method === 'Credit Card' ? v.card : ''});
-const rememberPay = v => { const S = state.settings; if ((v.method === 'Debit Card' && v.bank !== S.lastBank) || (v.method === 'Credit Card' && v.card && v.card !== S.lastCard)) store.settings({...S, ...(v.method === 'Debit Card' ? {lastBank: v.bank} : {lastCard: v.card})}); };
+const BANK_METHODS = ['Debit Card', 'Online Transfer'];
+const payOf = v => ({method: v.method, bank: BANK_METHODS.includes(v.method) ? v.bank : '', cardId: v.method === 'Credit Card' ? v.card : ''});
+const rememberPay = v => { const S = state.settings; if ((BANK_METHODS.includes(v.method) && v.bank !== S.lastBank) || (v.method === 'Credit Card' && v.card && v.card !== S.lastCard)) store.settings({...S, ...(BANK_METHODS.includes(v.method) ? {lastBank: v.bank} : {lastCard: v.card})}); };
 const open = {
   expenses(id) {
     const x = id ? find('expenses', id) : null;

@@ -297,3 +297,14 @@ body{background:var(--bg)}
 .tabs button[aria-current=page]{background:var(--cobalt);color:var(--dark)}
 .toast{background:var(--dark);color:var(--lime);border:2.5px solid var(--lime)}
 .conf.coin{border-radius:50%;width:13px;height:13px;border:2px solid #2B2140}
+
+/* by payment */
+.src{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.card h2 + .src{border-top:0}
+.src .m{flex:1}
+.src .t{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.src .t b:first-child{font-weight:800}
+.src .t b.num{font:600 16px var(--hd)}
+.src .mbar{margin:6px 0 4px;height:10px;background:var(--line)}
+.src .mbar i{background:var(--cobalt)}
+.src small{font-size:12px;font-weight:700;color:var(--mute)}
