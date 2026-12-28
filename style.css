@@ -176,3 +176,124 @@ button{cursor:pointer}
 .sum .tot{border-top:2px solid var(--ink)}
 .sum .neg,.sum .neg small,.sumline .neg{color:var(--bad)}
 .sumline{font-size:13px;font-weight:700;color:var(--mute);margin:8px 0 0}
+
+/* ---- bills & cards ---- */
+.hero.peri{background:#B9C6FF;color:var(--dark)}
+.hero.peri .row div{background:rgba(20,22,43,.1)}
+.hero .per{font-size:22px;opacity:.7;margin-left:4px}
+.dot.peri{background:#B9C6FF;color:var(--dark)}
+.dot.bad{background:var(--bad);color:#fff}
+.it small.neg{color:var(--bad)}
+.tabs button{font-size:10.5px;min-width:0}
+.tabs svg{width:23px;height:23px}
+.bill{display:flex;flex-wrap:wrap;justify-content:flex-end;border-top:1px solid var(--line);padding-bottom:10px}
+.list li.bill:first-child{border-top:0}
+.bill .it{border-top:0;flex:1 1 100%}
+.it .v small{display:block;font:800 12px Nunito,system-ui,sans-serif;color:var(--mute)}
+.it .v small.ok{color:light-dark(#4F7A00,var(--lime))}
+.it .v small.warn{color:light-dark(#B4237A,var(--pink))}
+.it .v small.bad{color:var(--bad)}
+.bpay{flex:none;min-height:40px;min-width:120px;border:0;border-radius:999px;background:var(--cobalt);color:#fff;font:600 13px var(--hd);padding:0 12px}
+.bpay.done{background:var(--lime);color:var(--dark)}
+.ccard{background:var(--card);border-radius:26px;padding:14px;margin-bottom:14px}
+.plastic{--cc:#3D5AFE;background:var(--cc);color:#fff;border-radius:20px;padding:16px;aspect-ratio:1.9;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.plastic::after{content:"";position:absolute;width:180px;height:180px;border-radius:50%;right:-60px;bottom:-90px;background:rgba(255,255,255,.14)}
+.plastic .pt{display:flex;justify-content:space-between;gap:8px;align-items:baseline;position:relative;z-index:1}
+.plastic .pt b{font:700 20px var(--hd)}
+.plastic .pt span{font-weight:800;font-size:13px;opacity:.85;text-align:right}
+.plastic small{margin-top:auto;font-weight:700;font-size:12px;opacity:.8;position:relative;z-index:1}
+.plastic .pos{font:700 30px/1.1 var(--hd);position:relative;z-index:1}
+.ubar{height:8px;border-radius:5px;background:rgba(255,255,255,.25);margin-top:8px;overflow:hidden;position:relative;z-index:1}
+.ubar i{display:block;height:100%;background:#fff;border-radius:5px}
+.pl{display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:800;opacity:.9;margin-top:4px;position:relative;z-index:1}
+.ccgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.ccgrid div{background:var(--bg);border-radius:16px;padding:10px 12px}
+.ccgrid small{display:block;font-size:12px;font-weight:800;color:var(--mute)}
+.ccgrid b{font:600 18px var(--hd);display:block}
+.ccgrid b.neg{color:var(--bad)}
+.ccgrid em{font-style:normal;font-size:12px;font-weight:700;color:var(--mute)}
+.nudge{margin:10px 0 0;font-size:13px;font-weight:800;color:var(--bad)}
+.ccard .act{margin-top:12px}
+.prow{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
+.prow span{flex:1;font-weight:700;color:var(--mute)}
+.prow b{font:600 16px var(--hd)}
+
+/* =========================================================
+   CUTE MONEY THEME – mint money, gold coins, bubblegum pink
+   ========================================================= */
+:root{--bg:light-dark(#F1FBF5,#1C1730);--card:light-dark(#FFFFFF,#2A2342);--ink:light-dark(#2B2140,#FFF4FA);--mute:light-dark(#6E6585,#BDB2D3);--line:light-dark(#E6E1EF,#3E3560);
+  --cobalt:#3CCB8D;--lime:#FFD166;--pink:#FF9EC4;--aqua:#8EC5FF;--lilac:#C9B8FF;--dark:#2B2140;--edge:light-dark(#2B2140,#0D0A18);--link:light-dark(#127A50,#7BE3B6)}
+body{background:var(--bg)}
+.brand{gap:10px}.brand .bi{width:34px;height:34px;flex:none;animation:wob 3s ease-in-out infinite}
+@keyframes wob{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+.month,.gear{background:var(--card);border:2.5px solid var(--edge);box-shadow:0 3px 0 var(--edge)}
+.hi{color:var(--ink)}
+/* sticker look */
+.hero,.card,.tile,.debt,.ccard,.goal,.kv div,.ccgrid div{border:2.5px solid var(--edge);box-shadow:0 5px 0 var(--edge)}
+.kv div,.ccgrid div,.goal{box-shadow:0 3px 0 var(--edge)}
+.card{background:var(--card)}
+.ccard{background:var(--card)}.debt{background:var(--card)}
+.hero{background:var(--cobalt);color:var(--dark);margin-bottom:18px}
+.hero::after{background:rgba(255,255,255,.28);width:150px;height:150px;right:-50px;top:-60px}
+.hero.lime{background:var(--lime)}.hero.pink{background:var(--pink)}.hero.aqua{background:var(--aqua)}.hero.peri{background:var(--lilac)}
+.hero .row div{background:rgba(255,255,255,.55)!important;border:2px solid var(--dark)}
+.hero .big.neg{color:#C62A47}
+.hero .buddy.hb{position:absolute;right:10px;top:8px;width:92px;height:92px;z-index:2;animation:bob 2.6s ease-in-out infinite}
+.hero .buddy.worried{animation:shake 1.6s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-6px) rotate(4deg)}}
+@keyframes shake{0%,100%{transform:rotate(0)}25%{transform:rotate(-7deg)}75%{transform:rotate(7deg)}}
+.say{position:relative;z-index:1;margin:14px 0 0;background:#fff;color:var(--dark);border:2.5px solid var(--dark);border-radius:18px;padding:9px 14px;font-weight:800;font-size:14px;display:inline-block}
+.say::before{content:"";position:absolute;top:-9px;left:28px;width:14px;height:14px;background:#fff;border-left:2.5px solid var(--dark);border-top:2.5px solid var(--dark);transform:rotate(45deg)}
+.start{position:relative;padding-right:100px}
+.start .buddy.sb{position:absolute;right:14px;top:14px;width:76px;height:76px;animation:bob 2.6s ease-in-out infinite}
+.rings text{fill:var(--dark)}
+.tile{color:var(--dark)!important;border-radius:26px}
+.tile.commit{background:var(--cobalt)}.tile.sav{background:var(--lime)}.tile.reward{background:var(--pink)}.tile.ef{background:var(--aqua)}
+.tile .mbar,.tile.commit .mbar{background:rgba(43,33,64,.15)}
+.tile .mbar i,.tile.commit .mbar i{background:var(--dark)}
+.tag,.tile.commit .tag{background:rgba(255,255,255,.6)}
+.tag.good{background:var(--dark)!important;color:var(--lime)}
+.card h2 .a{color:var(--link)!important}
+.cta{background:var(--cobalt);color:var(--dark);border:2.5px solid var(--edge);box-shadow:0 4px 0 var(--edge);transition:transform .1s,box-shadow .1s}
+.cta:active,.act button:active,.bpay:active,.fab:active{transform:translateY(3px);box-shadow:0 1px 0 var(--edge)}
+.cta.ghost{background:var(--card);color:var(--ink);border:2.5px solid var(--edge)}
+.dot{background:var(--cobalt);color:var(--dark);border:2px solid var(--edge)}
+.dot.reward{background:var(--pink)}.dot.lime{background:var(--lime)}.dot.aqua{background:var(--aqua)}.dot.peri{background:var(--lilac);color:var(--dark)}.dot.bad{background:var(--bad);color:#fff}
+.chip{border:2.5px solid var(--edge);background:var(--card)}
+.chip[aria-pressed=true]{background:var(--lime);color:var(--dark)}
+.cat .mbar i.commit{background:var(--cobalt)}
+.track i{background:var(--cobalt)}
+.track{border:2px solid var(--edge);height:20px}
+.meta span{border:2px solid var(--line)}
+.meta .ms{background:var(--dark);color:var(--lime);border-color:var(--dark)}
+.act button{border:2.5px solid var(--edge);box-shadow:0 3px 0 var(--edge);background:var(--card)}
+.act .pay{background:var(--cobalt);color:var(--dark)}
+.act .paid{background:var(--lime);color:var(--dark)}
+.pill{border:2px solid var(--edge)}
+.pill.ok{background:var(--lime)}
+.goal{background:var(--bg)}
+.goal .mbar i{background:var(--pink)}
+.bpay{background:var(--cobalt);color:var(--dark);border:2.5px solid var(--edge);box-shadow:0 3px 0 var(--edge)}
+.bpay.done{background:var(--lime)}
+.it .v small.ok{color:light-dark(#127A50,#7BE3B6)}
+.plastic{background:var(--cc);color:var(--dark);border:2.5px solid var(--edge)}
+.plastic.dk{color:#fff}
+.plastic .ubar{background:rgba(43,33,64,.18)}.plastic .ubar i{background:var(--dark)}
+.plastic.dk .ubar{background:rgba(255,255,255,.25)}.plastic.dk .ubar i{background:#fff}
+.plastic small{margin-top:auto}
+.seg button[aria-pressed=true]{background:var(--cobalt);color:var(--dark)}
+.fld input,.fld select,.catrow input,.catrow select{border-color:var(--line);background:var(--card)}
+.fld input:focus,.fld select:focus{border-color:var(--edge)}
+.sheet{border:2.5px solid var(--edge);border-bottom:0}
+.sum .tot{border-top-color:var(--edge)}
+.tchip{background:var(--lime)}
+/* coin FAB */
+.fab{background:var(--lime);color:var(--dark);border:3px solid var(--edge);box-shadow:0 5px 0 var(--edge)}
+.fab::after{content:"";position:absolute;inset:6px;border-radius:50%;border:2.5px solid #F2B53A}
+.fab svg{position:relative;z-index:1}
+/* tab bar */
+.tabs div{background:var(--card)!important;border:2.5px solid var(--edge);box-shadow:0 5px 0 var(--edge)}
+.tabs button{color:var(--mute)}
+.tabs button[aria-current=page]{background:var(--cobalt);color:var(--dark)}
+.toast{background:var(--dark);color:var(--lime);border:2.5px solid var(--lime)}
+.conf.coin{border-radius:50%;width:13px;height:13px;border:2px solid #2B2140}
