@@ -203,6 +203,22 @@ const fmtDay = d => { const [, m, dd] = d.split('-'); return `${+dd} ${MN[+m - 1
 const initials = s => (s || '?').split(/[^A-Za-z]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const pctTxt = p => Math.round(p * 100);
 
+/* ---------- New Year theme ---------- */
+const burst = (x, y, R, col, cls = '', n = 14) => `<g class="twk ${cls}" stroke="${col}" stroke-width="${(R / 13).toFixed(1)}" stroke-linecap="round">${Array.from({length: n}, (_, i) => { const a = i / n * Math.PI * 2, r = i % 2 ? R * .72 : R, c = Math.cos(a), s = Math.sin(a); return `<path d="M${(x + c * r * .42).toFixed(1)} ${(y + s * r * .42).toFixed(1)}L${(x + c * r * .82).toFixed(1)} ${(y + s * r * .82).toFixed(1)}"/><circle cx="${(x + c * r).toFixed(1)}" cy="${(y + s * r).toFixed(1)}" r="${(R / 18).toFixed(1)}" fill="${col}" stroke="none"/>`; }).join('')}</g>`;
+const HAT = '<path d="M33 20L55-13 71 14z" fill="#FF86B4" stroke="#171B45" stroke-width="4" stroke-linejoin="round"/><path d="M42 7l21-7M37 14.500l31-7" stroke="#FFCB45" stroke-width="4.500"/><path d="M31 20q21 4 41-6" stroke="#171B45" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="55" cy="-14" r="6.500" fill="#FFF0B8" stroke="#171B45" stroke-width="3"/>';
+// For New Year 2027 only: after 31 January 2027 the usual cute money look comes back for good.
+const isNY = () => today() >= '2026-12-26' && today() <= '2027-01-31';
+// The year being welcomed: next year in December, this year in January.
+const newYear = () => { const t = new Date(); return t.getMonth() === 11 ? t.getFullYear() + 1 : t.getFullYear(); };
+// Shown only with this theme.
+const QUOTE = 'Small savings today, big fireworks later.';
+const fireworks = () => `<svg class="fw" viewBox="0 0 358 300" preserveAspectRatio="xMaxYMin slice" aria-hidden="true">${burst(236, 26, 15, '#FFCB45')}${burst(318, 238, 38, '#FF86B4', 'b')}${burst(338, 150, 17, '#86C5FF', 'c')}</svg>`;
+function yearBanner() {
+  if (!isNY()) return '';
+  const y = newYear(), n = daysTo(`${y}-01-01`);
+  return `<section class="nyb"><div><svg viewBox="0 0 24 24" aria-hidden="true">${burst(12, 12, 10.500, '#171B45', '', 8)}</svg><span>${n > 0 ? `${n} day${n > 1 ? 's' : ''} to the new year` : 'Happy New Year!'}</span><b>${y}</b></div><p>${esc(QUOTE)}</p></section>`;
+}
+
 /* ---------- pieces ---------- */
 // Duit the coin buddy. mood: happy | worried | star
 function buddy(mood = 'happy', cls = '') {
@@ -216,9 +232,9 @@ function buddy(mood = 'happy', cls = '') {
     : '<path d="M40 62q10 10 20 0" stroke="#2B2140" stroke-width="4" fill="none" stroke-linecap="round"/>';
   const extra = mood === 'worried' ? '<path d="M78 30q5 8 0 11q-5-3 0-11z" fill="#8EC5FF" stroke="#2B2140" stroke-width="2"/>'
     : mood === 'star' ? '<path d="M86 14l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM12 22l1.5 4.5 4.5 1.5-4.5 1.5-1.5 4.5-1.5-4.5-4.5-1.5 4.5-1.5z" fill="#fff" stroke="#2B2140" stroke-width="1.5"/>' : '';
-  return `<svg class="buddy ${cls} ${mood}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="54" r="40" fill="#FFD166" stroke="#2B2140" stroke-width="4"/>
+  return `<svg class="buddy ${cls} ${mood}" viewBox="${isNY() ? "0 -24 100 120" : "0 0 100 100"}" aria-hidden="true"><circle cx="50" cy="54" r="40" fill="#FFD166" stroke="#2B2140" stroke-width="4"/>
     <circle cx="50" cy="54" r="31" fill="none" stroke="#F2B53A" stroke-width="3.5"/><path d="M26 30a34 34 0 0 1 20-12" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".7"/>
-    ${eyes}<ellipse cx="29" cy="60" rx="6" ry="4" fill="#FF9EC4"/><ellipse cx="71" cy="60" rx="6" ry="4" fill="#FF9EC4"/>${mouth}${extra}</svg>`;
+    ${eyes}<ellipse cx="29" cy="60" rx="6" ry="4" fill="#FF9EC4"/><ellipse cx="71" cy="60" rx="6" ry="4" fill="#FF9EC4"/>${mouth}${extra}${isNY() ? HAT : ''}</svg>`;
 }
 function mood(c) {
   if (!c.income) return ['happy', "Hi! Add this month's income and let's go."];
@@ -311,7 +327,8 @@ const views = {
     const ysum = k => yr.reduce((t, m) => t + k(m), 0);
     return `
     <p class="hi">${greet()} · ${days ? `spending logged on ${days} day${days > 1 ? 's' : ''} this month` : 'ready to track this month?'}</p>
-    <section class="hero" aria-label="This month">
+    ${yearBanner()}
+    <section class="hero ${isNY() ? 'night' : ''}" aria-label="This month">${isNY() ? fireworks() : ''}
       ${buddy(mood(c)[0], 'hb')}
       <small>Still free in ${longMonth(ui.ym)}</small>
       <div class="big num ${c.left < 0 ? 'neg' : ''}">${rm0(c.left)}</div>
@@ -510,6 +527,7 @@ const TABS = [
   ['savings', 'Savings', '<path d="M5 11a7 6 0 0 1 13-2h2v4h-2a7 6 0 0 1-3 3v3h-3v-2h-3v2H6v-4a6 6 0 0 1-1-4z"/><circle cx="15" cy="10" r=".8" fill="currentColor"/>'],
 ];
 function render() {
+  document.documentElement.classList.toggle('ny', isNY());
   $('mlabel').textContent = mLabel(ui.ym);
   $('tabs').innerHTML = TABS.map(([k, l, p]) => `<button data-tab="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>${l}</button>`).join('');
   $('view').innerHTML = views[ui.tab]();
@@ -831,6 +849,7 @@ document.addEventListener('click', async e => {
 addEventListener('keydown', e => { if (e.key === 'Escape' && cur) closeSheet(); });
 
 /* ---------- start ---------- */
+document.body.insertAdjacentHTML('afterbegin', `<div class="sky" aria-hidden="true"><svg viewBox="0 0 560 640">${burst(120, 70, 44, '#FFCB45', 'b')}${burst(330, 30, 34, '#FF86B4')}${burst(470, 96, 48, '#86C5FF', 'c')}${burst(60, 300, 40, '#C3B1FF', 'c')}${burst(505, 380, 44, '#FFCB45')}</svg></div>`);
 load();
 render();
 setStatus('');
