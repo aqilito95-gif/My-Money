@@ -308,3 +308,5 @@ body{background:var(--bg)}
 .src .mbar{margin:6px 0 4px;height:10px;background:var(--line)}
 .src .mbar i{background:var(--cobalt)}
 .src small{font-size:12px;font-weight:700;color:var(--mute)}
+
+.it .m small.bsub{display:block}

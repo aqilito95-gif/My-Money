@@ -1,10 +1,10 @@
 // Offline support: keeps the app working with no signal.
 // Change VERSION whenever you edit any file, so phones pick up the new version.
-const VERSION = 'my-money-v5';
+const VERSION = 'my-money-v5b';
 const FILES = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

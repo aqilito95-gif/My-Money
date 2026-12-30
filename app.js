@@ -162,12 +162,21 @@ function bySource(items) {
   }
   return Object.values(g).sort((a, b) => b.total - a.total);
 }
+const billDue = (b, ym) => iso(onDay(+ym.slice(0, 4), +ym.slice(5) - 1, b.due || 1));
+// The next date this bill has to be paid: this month's (even if late), or a later one if that is paid or the bill starts later.
+function nextDue(b) {
+  let ym = today().slice(0, 7); if (b.from > ym) ym = b.from;
+  while (b.paid?.[ym]) ym = iso(new Date(+ym.slice(0, 4), +ym.slice(5), 1)).slice(0, 7);
+  return billDue(b, ym);
+}
+const daysLeft = n => n === 0 ? 'Due today' : n < 0 ? when(n) : `${n} day${n > 1 ? 's' : ''} left`;
 function billState(b, ym) {
   if (b.paid?.[ym]) return {paid: true, txt: 'Paid', cls: 'ok'};
-  const due = iso(onDay(+ym.slice(0, 4), +ym.slice(5) - 1, b.due || 1)), n = daysTo(due);
+  const due = billDue(b, ym), n = daysTo(due);
+  if (b.from > ym) return {paid: false, wait: true, txt: 'Not started', cls: '', n: Infinity};
   if (ym < today().slice(0, 7)) return {paid: false, txt: 'Not paid', cls: 'bad', n};
-  if (ym > today().slice(0, 7)) return {paid: false, txt: `Due ${ord(+b.due || 1)}`, cls: '', n};
-  return {paid: false, txt: n < 0 ? when(n) : n === 0 ? 'Due today' : `Due ${when(n)}`, cls: n < 0 ? 'bad' : n <= 3 ? 'warn' : '', n, due};
+  if (ym > today().slice(0, 7)) return {paid: false, txt: daysLeft(n), cls: '', n, due};
+  return {paid: false, txt: daysLeft(n), cls: n < 0 ? 'bad' : n <= 3 ? 'warn' : '', n, due};
 }
 const balances = () => {
   const S = state.settings;
@@ -271,7 +280,7 @@ function dueSoon() {
   const ym = today().slice(0, 7);
   if (ui.ym !== ym) return '';
   const items = [];
-  for (const b of state.bills) { const s = billState(b, ym); if (!s.paid && s.n <= 7) items.push({n: s.n, name: b.name, what: 'Bill', amt: +b.amount || 0, go: 'bills'}); }
+  for (const b of state.bills) { const n = daysTo(nextDue(b)); if (n <= 7) items.push({n, name: b.name, what: 'Bill', amt: +b.amount || 0, go: 'bills'}); }
   for (const d of state.debts) { if (d.due && !d.pay?.[ym] && debtInfo(d).rem > 0) { const n = daysTo(iso(onDay(+ym.slice(0, 4), +ym.slice(5) - 1, d.due))); if (n <= 7) items.push({n, name: d.name, what: 'Loan', amt: +d.monthly || 0, go: 'loans'}); } }
   for (const c of state.cards) { const ci = cardInfo(c); if (ci.toPay > 0 && ci.dueIn <= 10) items.push({n: ci.dueIn, name: cardLabel(c), what: 'Card', amt: ci.toPay, go: 'cards'}); }
   if (!items.length) return '';
@@ -432,18 +441,19 @@ const views = {
     const list = [...state.bills].sort((a, b) => (+a.due || 1) - (+b.due || 1));
     const total = list.reduce((t, b) => t + (+b.amount || 0), 0);
     const paid = list.reduce((t, b) => t + (+b.paid?.[ym]?.amount || 0), 0);
-    const left = list.filter(b => !b.paid?.[ym]).reduce((t, b) => t + (+b.amount || 0), 0);
+    const on = list.filter(b => b.paid?.[ym] || !(b.from > ym));
+    const left = on.filter(b => !b.paid?.[ym]).reduce((t, b) => t + (+b.amount || 0), 0);
     return `
     <section class="hero peri"><small>Monthly commitments</small><div class="big num">${rm0(total)}<span class="per">/mo</span></div>
       <div class="row num"><div><span>Paid ${mon}</span>${rm0(paid)}</div><div><span>Left to pay</span>${rm0(left)}</div></div>
       <div class="stack" aria-hidden="true"><i style="width:${total ? Math.min(paid / total, 1) * 100 : 0}%;background:var(--dark)"></i></div>
     </section>
-    <section class="card"><h2>${list.length ? `${list.filter(b => b.paid?.[ym]).length} of ${list.length} paid` : 'Your bills'} <button class="a" data-go="addBill">+ Add</button></h2>
-      ${list.length ? `<ul class="list">${list.map(b => { const st = billState(b, ym);
+    <section class="card"><h2>${list.length ? `${on.filter(b => b.paid?.[ym]).length} of ${on.length} paid` : 'Your bills'} <button class="a" data-go="addBill">+ Add</button></h2>
+      ${list.length ? `<ul class="list">${list.map(b => { const st = billState(b, ym), nx = nextDue(b);
         return `<li class="bill"><button class="it" data-edit="bills" data-id="${esc(b.id)}"><span class="dot ${b.b === 'reward' ? 'reward' : 'peri'}">${esc(initials(b.name))}</span>
-          <span class="m"><b>${esc(b.name)}</b><small>${esc(b.cat || '')} · ${ord(+b.due || 1)} · ${esc(payLabel(b))}</small></span>
+          <span class="m"><b>${esc(b.name)}</b><small>${st.paid || st.wait ? `Next due ${nice(nx)} · ${daysLeft(daysTo(nx))}` : `Due ${nice(st.due || billDue(b, ym))}`}</small><small class="bsub">${esc([b.cat, payLabel(b)].filter(Boolean).join(' · '))}</small></span>
           <span class="v num">${rm(+b.amount || 0)}<small class="st ${st.cls}">${st.txt}</small></span></button>
-          ${st.paid ? `<button class="bpay done" data-bunpay="${esc(b.id)}" aria-label="Undo payment for ${esc(b.name)}">Paid · Undo</button>` : `<button class="bpay" data-bpay="${esc(b.id)}">Mark paid</button>`}</li>`; }).join('')}</ul>`
+          ${st.paid ? `<button class="bpay done" data-bunpay="${esc(b.id)}" aria-label="Undo payment for ${esc(b.name)}">Paid · Undo</button>` : st.wait ? '' : `<button class="bpay" data-bpay="${esc(b.id)}">Mark paid</button>`}</li>`; }).join('')}</ul>`
         : '<p class="empty">Add things you pay every month – phone bill, internet, Netflix, Spotify, gym, insurance – and tick them off each month.</p>'}
     </section>
     <p class="empty">Paid bills count in your Commitment bucket (or Self Rewards, if you choose that for a bill). A bill paid by credit card is also added to that card's spending.</p>`;
@@ -577,23 +587,28 @@ const open = {
     wirePay();
   },
   bills(id) {
-    const b = id ? find('bills', id) : null;
+    const b = id ? find('bills', id) : null, was = b ? nextDue(b) : '';
     openSheet('bills', id, b ? 'Edit bill' : 'New monthly bill', [
       {id: 'name', label: 'Name', type: 'text', value: b?.name ?? '', ph: 'e.g. Netflix, Unifi, Celcom'},
       {id: 'amount', label: 'Amount each month (RM)', type: 'money', big: true, value: b?.amount ?? '', ph: '0.00'},
-      [{id: 'cat', label: 'Type', type: 'select', options: BILL_CATS, value: b?.cat ?? 'Phone'}, {id: 'due', label: 'Due day (1–31)', type: 'num', value: b?.due ?? ''}],
+      [{id: 'cat', label: 'Type', type: 'select', options: BILL_CATS, value: b?.cat ?? 'Phone'}, {id: 'due', label: 'Due date', type: 'date', value: was}],
+      '<p class="empty" id="dueHint" role="status"></p>',
       {id: 'b', label: 'Counts in', type: 'seg', options: [['need', 'Commitment'], ['reward', 'Self Rewards']], value: b?.b ?? 'need'},
       ...payFields(b),
     ], async v => {
       if (!v.name) return 'Give this bill a name.';
       const amount = money(v.amount);
       if (!(amount > 0)) return 'Enter an amount above 0.';
-      const due = Math.min(31, Math.max(1, parseInt(v.due, 10) || 1));
+      if (!v.due) return 'Pick the due date.';
+      // Unchanged date: keep the saved day (the 31st stays the 31st even when a short month shows the 28th).
+      const same = b && v.due === was, due = same ? b.due : +v.due.slice(8), from = same ? b.from : v.due.slice(0, 7);
       if (v.method === 'Credit Card' && !v.card) return 'Add a credit card first, or choose another way to pay.';
-      await store.put('bills', {id: id || uid(), name: v.name, amount, cat: v.cat, due, b: v.b, ...payOf(v), paid: b?.paid || {}});
+      await store.put('bills', {id: id || uid(), name: v.name, amount, cat: v.cat, due, ...(from ? {from} : {}), b: v.b, ...payOf(v), paid: b?.paid || {}});
       toast(id ? 'Updated' : 'Bill added');
     }, id && (() => store.del('bills', id)));
     wirePay();
+    const hint = () => { const d = $('f_due').value; $('dueHint').textContent = d ? `${daysLeft(daysTo(d))}. Repeats every month on the ${ord(d === was ? +b.due || 1 : +d.slice(8))}.` : 'Pick the next date you need to pay. It repeats every month.'; };
+    $('f_due').addEventListener('input', hint); hint();
   },
   cards(id) {
     const c = id ? find('cards', id) : null;
