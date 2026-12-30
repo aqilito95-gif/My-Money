@@ -488,19 +488,25 @@ const views = {
   },
   savings() {
     const c = calc(ui.ym), b = balances();
-    const efp = b.efTarget ? Math.min(b.ef / b.efTarget, 1) : 0;
+    const efp = b.efTarget ? Math.min(Math.max(b.ef / b.efTarget, 0), 1) : 0, S = state.settings;
+    // All goals together. Extra money in a finished goal doesn't count towards the others.
+    const goalTotal = state.goals.reduce((t, g) => t + (+g.target || 0), 0), goalSaved = state.goals.reduce((t, g) => t + Math.min(+g.saved || 0, +g.target || 0), 0);
+    const gp = goalTotal ? Math.min(Math.max(goalSaved / goalTotal, 0), 1) : 0;
     const moves = sortDesc(state.savings.filter(x => inMonth(x, ui.ym)));
     const L = 2 * Math.PI * 56;
     return `
     <section class="hero aqua"><small>Savings balance</small><div class="big num">${rm0(b.sav)}</div><div class="split">
-      <svg class="rings" viewBox="0 0 140 140" role="img" aria-label="Emergency fund ${pctTxt(efp)}% of goal">
+      <svg class="rings" viewBox="0 0 140 140" role="img" aria-label="${goalTotal ? `${pctTxt(gp)}% saved towards all goals` : 'No goals yet'}">
         <circle cx="70" cy="70" r="56" stroke="rgba(43,33,64,.14)" stroke-width="16"/>
-        <circle cx="70" cy="70" r="56" stroke="#2B2140" stroke-width="16" stroke-dasharray="${L}" stroke-dashoffset="${L * (1 - efp)}" transform="rotate(-90 70 70)" ${efp ? '' : 'stroke-opacity="0"'}/>
-        <text x="70" y="76" style="font-size:30px">${pctTxt(efp)}%</text><text class="lbl" x="70" y="92">safety net</text></svg>
-      <div class="row num"><div><span>Emergency</span>${rm0(b.ef)}</div><div><span>Goal</span>${rm0(b.efTarget)}</div></div>
+        <circle cx="70" cy="70" r="56" stroke="#2B2140" stroke-width="16" stroke-dasharray="${L}" stroke-dashoffset="${L * (1 - gp)}" transform="rotate(-90 70 70)" ${gp ? '' : 'stroke-opacity="0"'}/>
+        <text x="70" y="76" style="font-size:30px">${pctTxt(gp)}%</text><text class="lbl" x="70" y="92">of goals</text></svg>
+      <div class="row num">${goalTotal ? `<div><span>Total goals</span>${rm0(goalTotal)}</div><div><span>Goals saved</span>${rm0(goalSaved)}</div>` : '<div>No goals yet</div>'}</div>
     </div></section>
     <div class="tiles">${tile(BUCKETS[1], c)}${tile(BUCKETS[3], c)}</div>
     <button class="cta" data-go="addDeposit" style="margin:0 0 14px">Add deposit or withdrawal</button>
+    <section class="card"><h2>Emergency fund <button class="a" data-go="split">Change target</button></h2>
+      <div class="cat"><span>${rm0(b.ef)} saved</span><b class="num">${pctTxt(efp)}%</b><div class="mbar"><i class="ef" style="width:${efp * 100}%"></i></div>
+      <small class="num">${b.efTarget ? `Target ${rm0(b.efTarget)}: ${+S.efMonths} months of essentials at ${rm0(+S.essentials)} a month` : 'No target set yet'}</small></div></section>
     <section class="card"><h2>Goals <button class="a" data-go="addGoal">+ Add</button></h2>
       ${state.goals.length ? state.goals.map(g => {
         const p = +g.target ? Math.min((+g.saved || 0) / +g.target, 1) : 0;
