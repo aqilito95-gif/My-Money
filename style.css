@@ -310,3 +310,5 @@ body{background:var(--bg)}
 .src small{font-size:12px;font-weight:700;color:var(--mute)}
 
 .it .m small.bsub{display:block}
+.debt .hd .dl{display:block}
+.pill.late{background:var(--bad);color:#fff}
