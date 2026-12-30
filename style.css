@@ -312,3 +312,5 @@ body{background:var(--bg)}
 .it .m small.bsub{display:block}
 .debt .hd .dl{display:block}
 .pill.late{background:var(--bad);color:#fff}
+.cat{padding:8px 0}.cat small{grid-column:1/-1;font-size:13px;font-weight:700;color:var(--mute)}
+.sub{margin:-8px 0 10px;font-size:13px;font-weight:700;color:var(--mute)}

@@ -250,6 +250,15 @@ function tile(b, c) {
     <b class="num">${rm0(act)}</b><small class="num">of ${rm0(bud)}</small>
     <div class="mbar"><i style="width:${p * 100}%"></i></div>${tag}</div>`;
 }
+// What a category is measured against: its bucket's budget this month, or what the bucket has spent when there is no budget yet.
+function catBase(c, rows) {
+  const one = reward => {
+    const budget = c.budget[reward ? 'reward' : 'commit'], name = reward ? 'Self Rewards' : 'Commitment';
+    return {name, budget: budget > 0, amount: budget > 0 ? budget : rows.filter(x => x.reward === reward).reduce((t, x) => t + x.v, 0) || 1};
+  };
+  return {need: one(false), reward: one(true)};
+}
+const share = (v, base) => { const n = v / base * 100; return n > 0 && n < 1 ? '<1%' : Math.round(n) + '%'; };
 // Month summary: budget, used and what's left for each bucket, for any split.
 function summary(c, split) {
   const tp = BUCKETS.reduce((t, b) => t + (+split[b.k] || 0), 0);
@@ -333,7 +342,7 @@ const views = {
     const byCat = {};
     for (const x of list) byCat[x.cat] = byCat[x.cat] || {v: 0, b: bucketOf(x)}, byCat[x.cat].v += (+x.amount || 0);
     const cats = Object.entries(byCat).sort((a, b) => b[1].v - a[1].v);
-    const max = cats[0]?.[1].v || 1, total = sum(list);
+    const total = sum(list), of = catBase(c, cats.map(([, o]) => ({v: o.v, reward: o.b === 'reward'})));
     const groups = {};
     for (const x of sortDesc(list)) (groups[x.date] ||= []).push(x);
     const billItems = state.bills.filter(b => b.paid?.[ui.ym] && (ui.filter === 'all' || (b.b || 'need') === ui.filter))
@@ -347,12 +356,12 @@ const views = {
       <div class="row num"><div><span>Needs</span>${rm0(c.needs)}</div><div><span>Rewards</span>${rm0(c.actual.reward)}</div><div><span>Bills</span>${rm0(c.bills)}</div><div><span>Loans</span>${rm0(c.debt)}</div></div>
     </section>
     <div class="chips">${chip('all', 'All')}${chip('need', 'Commitment')}${chip('reward', 'Self Rewards')}</div>
-    ${cats.length ? `<section class="card"><h2>Where it went</h2>${cats.map(([k, o]) => `<div class="cat"><span>${esc(k)}</span><b class="num">${rm(o.v)}</b><div class="mbar"><i class="${o.b === 'reward' ? 'reward' : 'commit'}" style="width:${o.v / max * 100}%"></i></div></div>`).join('')}</section>` : ''}
+    ${cats.length ? `<section class="card"><h2>Where it went</h2><p class="sub">${c.income ? `Each bar shows how much of ${longMonth(ui.ym)}'s budget the category used.` : `Add ${longMonth(ui.ym)}'s income to compare with your budget. For now, each bar is a share of what you spent.`}</p>${cats.map(([k, o]) => { const b = of[o.b === 'reward' ? 'reward' : 'need']; return `<div class="cat"><span>${esc(k)}</span><b class="num">${rm(o.v)}</b><div class="mbar"><i class="${o.b === 'reward' ? 'reward' : 'commit'}" style="width:${Math.min(o.v / b.amount, 1) * 100}%"></i></div><small class="num">${esc(share(o.v, b.amount))} of ${b.name}${b.budget ? '' : ' spending'} (${rm0(b.amount)})</small></div>`; }).join('')}</section>` : ''}
     ${src.length ? `<section class="card"><h2>By payment</h2>${src.map((o, i) => `<div class="src">
       <span class="dot ${srcCols[i % 5]}">${esc(o.bank ? initials(o.name) : o.name === 'Cash' ? 'RM' : initials(o.name))}</span>
       <div class="m"><div class="t"><b>${esc(o.name)}</b><b class="num">${rm(o.total)}</b></div>
         <div class="mbar"><i style="width:${o.total / srcTot * 100}%"></i></div>
-        <small class="num">${pctTxt(o.total / srcTot)}% · ${o.n} payment${o.n > 1 ? 's' : ''}${Object.keys(o.parts).length ? ' · ' + Object.entries(o.parts).map(([k, v]) => `${esc(k)} ${rm0(v)}`).join(' · ') : ''}</small></div></div>`).join('')}
+        <small class="num">${pctTxt(o.total / srcTot)}% of spending · ${o.n} payment${o.n > 1 ? 's' : ''}${Object.keys(o.parts).length ? ' · ' + Object.entries(o.parts).map(([k, v]) => `${esc(k)} ${rm0(v)}`).join(' · ') : ''}</small></div></div>`).join('')}
       <p class="empty">Includes ${longMonth(ui.ym)}'s spending and paid bills${ui.filter !== 'all' ? ' in this bucket' : ''}. Loan instalments aren't included.</p></section>` : ''}
     <section class="card"><h2>Every ringgit</h2>
       ${list.length ? Object.entries(groups).map(([d, xs]) => `<div class="day">${fmtDay(d)} · ${rm(sum(xs))}</div><ul class="list">${xs.map(expItem).join('')}</ul>`).join('') : '<p class="empty">No expenses here yet. Tap + to add one.</p>'}
