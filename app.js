@@ -119,12 +119,16 @@ function calc(ym) {
   const ef = sum(state.savings.filter(x => x.kind === 'ef' && inMonth(x, ym, st)));
   const billsReward = sum(bills.filter(p => p.b.b === 'reward')), billsNeed = sum(bills) - billsReward;
   const actual = {commit: needs + debt + billsNeed, sav, reward: reward + billsReward, ef};
-  const budget = Object.fromEntries(BUCKETS.map(b => [b.k, income * (+S.split[b.k] || 0) / 100]));
+  // The split is a share of salary only. Side income, allowance and claims still count in the month's income and money left.
+  // Someone who never logs a salary gets the split on all their income instead, so their budgets still work.
+  const noSalary = !state.income.some(x => x.type === 'Salary');
+  const base = noSalary ? income : sum(state.income.filter(x => x.type === 'Salary' && inMonth(x, ym, st)));
+  const budget = Object.fromEntries(BUCKETS.map(b => [b.k, base * (+S.split[b.k] || 0) / 100]));
   // Budgets go down when a credit card is used. Income only goes down when the card is paid, so nothing is taken twice.
   const onCard = sum(exp.filter(x => x.method === 'Credit Card')) + sum(bills.filter(p => p.card));
   const cardPaid = state.cards.reduce((t, c) => t + sum((c.payments || []).filter(x => inMonth(x, ym, st))), 0);
   const out = actual.commit + sav + actual.reward + ef - onCard + cardPaid;
-  return {income, needs, debt, bills: billsNeed + billsReward, actual, budget, onCard, cardPaid, out, left: income - out, exp, from: st[ym] || ''};
+  return {income, base, baseName: noSalary ? 'income' : 'salary', needs, debt, bills: billsNeed + billsReward, actual, budget, onCard, cardPaid, out, left: income - out, exp, from: st[ym] || ''};
 }
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const onDay = (y, m, day) => new Date(y, m, Math.min(Math.max(+day || 1, 1), new Date(y, m + 1, 0).getDate()));
@@ -298,7 +302,7 @@ function rings(c) {
 function tile(b, c) {
   const bud = c.budget[b.k], act = c.actual[b.k], p = bud > 0 ? Math.min(act / bud, 1) : 0, rem = bud - act;
   let tag;
-  if (!bud) tag = '<span class="tag">Add income</span>';
+  if (!bud) tag = `<span class="tag">Add ${c.baseName}</span>`;
   else if (b.kind === 'spend') tag = rem < 0 ? `<span class="tag bad">Over ${rm0(-rem)}</span>` : act >= .9 * bud ? `<span class="tag bad">${rm0(rem)} left</span>` : `<span class="tag">${rm0(rem)} left</span>`;
   else tag = rem <= 0 ? '<span class="tag good">Target met</span>' : `<span class="tag">${rm0(rem)} to go</span>`;
   return `<div class="tile ${b.k}"><div class="tt"><span>${b.short}</span><em>${state.settings.split[b.k]}%</em></div>
@@ -320,7 +324,7 @@ function summary(c, split) {
   let tb = 0, tu = 0;
   const cell = (v, note, cls = '') => `<div class="${cls}">${v}${note ? `<small>${note}</small>` : ''}</div>`;
   const rows = BUCKETS.map(b => {
-    const bud = c.income * (+split[b.k] || 0) / 100, used = c.actual[b.k], left = bud - used;
+    const bud = c.base * (+split[b.k] || 0) / 100, used = c.actual[b.k], left = bud - used;
     tb += bud; tu += used;
     const spend = b.kind === 'spend';
     return `<div class="sr"><div class="k"><i style="background:${b.col}"></i>${b.name}<em>${+split[b.k] || 0}%</em></div>
@@ -329,7 +333,7 @@ function summary(c, split) {
   return `<div class="sum num"><div class="g h"><div>Budget</div><div>Used</div><div>Left</div></div>${rows}
     <div class="sr tot"><div class="k">Total<em>${tp}%</em></div><div class="g">${cell(rm0(tb))}${cell(rm0(tu))}${cell(rm0(tb - tu), '', tb - tu < 0 ? 'neg' : '')}</div></div></div>
     ${c.onCard || c.cardPaid ? `<p class="sumline">Used includes ${rm0(c.onCard)} put on credit cards this month. ${c.cardPaid ? `Card payments of ${rm0(c.cardPaid)} came off your income, not your budgets.` : 'It comes off your income when you pay the card.'}</p>` : ''}
-    ${c.income ? `<p class="sumline">Income ${rm0(c.income)}${tp !== 100 ? ` · <b class="${tp > 100 ? 'neg' : ''}">${tp > 100 ? `${tp - 100}% more than your income` : `${100 - tp}% not planned yet (${rm0(c.income * (100 - tp) / 100)})`}</b>` : ''}</p>` : `<p class="sumline">Add ${longMonth(ui.ym)}'s income to see amounts.</p>`}`;
+    ${c.base ? `<p class="sumline">Split from ${c.baseName} ${rm0(c.base)}${tp !== 100 ? ` · <b class="${tp > 100 ? 'neg' : ''}">${tp > 100 ? `${tp - 100}% more than your ${c.baseName}` : `${100 - tp}% not planned yet (${rm0(c.base * (100 - tp) / 100)})`}</b>` : ''}</p>${c.income > c.base ? `<p class="sumline">Other income of ${rm0(c.income - c.base)} isn't in the split. It adds to your money left.</p>` : ''}` : `<p class="sumline">Add ${longMonth(ui.ym)}'s ${c.baseName} to see amounts.</p>`}`;
 }
 function splitPreview() {
   const sp = {};
@@ -412,7 +416,7 @@ const views = {
       <div class="row num"><div><span>Needs</span>${rm0(c.needs)}</div><div><span>Rewards</span>${rm0(c.actual.reward)}</div><div><span>Bills</span>${rm0(c.bills)}</div><div><span>Loans</span>${rm0(c.debt)}</div></div>
     </section>
     <div class="chips">${chip('all', 'All')}${chip('need', 'Commitment')}${chip('reward', 'Self Rewards')}</div>
-    ${cats.length ? `<section class="card"><h2>Where it went</h2><p class="sub">${c.income ? `Each bar shows how much of ${longMonth(ui.ym)}'s budget the category used.` : `Add ${longMonth(ui.ym)}'s income to compare with your budget. For now, each bar is a share of what you spent.`}</p>${cats.map(([k, o]) => { const b = of[o.b === 'reward' ? 'reward' : 'need']; return `<div class="cat"><span>${esc(k)}</span><b class="num">${rm(o.v)}</b><div class="mbar"><i class="${o.b === 'reward' ? 'reward' : 'commit'}" style="width:${Math.min(o.v / b.amount, 1) * 100}%"></i></div><small class="num">${esc(share(o.v, b.amount))} of ${b.name}${b.budget ? '' : ' spending'} (${rm0(b.amount)})</small></div>`; }).join('')}</section>` : ''}
+    ${cats.length ? `<section class="card"><h2>Where it went</h2><p class="sub">${c.base ? `Each bar shows how much of ${longMonth(ui.ym)}'s budget the category used.` : `Add ${longMonth(ui.ym)}'s ${c.baseName} to compare with your budget. For now, each bar is a share of what you spent.`}</p>${cats.map(([k, o]) => { const b = of[o.b === 'reward' ? 'reward' : 'need']; return `<div class="cat"><span>${esc(k)}</span><b class="num">${rm(o.v)}</b><div class="mbar"><i class="${o.b === 'reward' ? 'reward' : 'commit'}" style="width:${Math.min(o.v / b.amount, 1) * 100}%"></i></div><small class="num">${esc(share(o.v, b.amount))} of ${b.name}${b.budget ? '' : ' spending'} (${rm0(b.amount)})</small></div>`; }).join('')}</section>` : ''}
     ${src.length ? `<section class="card"><h2>By payment</h2>${src.map((o, i) => `<div class="src">
       <span class="dot ${srcCols[i % 5]}">${esc(o.bank ? initials(o.name) : o.name === 'Cash' ? 'RM' : initials(o.name))}</span>
       <div class="m"><div class="t"><b>${esc(o.name)}</b><b class="num">${rm(o.total)}</b></div>
@@ -435,7 +439,7 @@ const views = {
       <div class="row num">${byType.map(([t, v]) => `<div><span>${t}</span>${rm0(v)}</div>`).join('') || '<div>Salary, side income, allowance or claims</div>'}</div>
       <div class="stack" aria-hidden="true">${BUCKETS.map(b => `<i style="width:${S[b.k]}%;background:${b.col}"></i>`).join('')}</div>
     </section>
-    <section class="card"><h2>How it's split</h2>
+    <section class="card"><h2>How it's split</h2><p class="sub">${c.base ? `From ${c.baseName} of ${rm0(c.base)}${c.income > c.base ? `. Other income of ${rm0(c.income - c.base)} isn't split` : ''}.` : `Add ${longMonth(ui.ym)}'s ${c.baseName} to fill these in.`}</p>
       ${BUCKETS.map(b => `<div class="cat"><span>${b.name} · ${S[b.k]}%</span><b class="num">${rm(c.budget[b.k])}</b><div class="mbar"><i class="${b.k}" style="width:${S[b.k] * 2}%"></i></div></div>`).join('')}
       <p class="empty">Pay yourself first: move Savings and Emergency Fund out on payday.</p>
     </section>
@@ -852,7 +856,7 @@ const open = {
     const S = state.settings;
     const catRows = S.cats.map((c, i) => catRow(c, i)).join('');
     openSheet('settings', null, 'Settings', [
-      `<h3 style="font-size:18px;margin-top:6px">Your split</h3><p class="empty">Slide to change. The summary below updates as you go, using ${longMonth(ui.ym)}'s income.</p>
+      `<h3 style="font-size:18px;margin-top:6px">Your split</h3><p class="empty">Slide to change. The summary below updates as you go, using ${longMonth(ui.ym)}'s ${calc(ui.ym).baseName} only.</p>
        <div id="splitBox">${BUCKETS.map(b => `<div class="sl"><div class="slt"><span>${b.name}</span><b id="pv_${b.k}" class="num">${S.split[b.k]}%</b></div>
          <div class="slr"><button type="button" class="ib step" data-step="${b.k}" data-d="-1" aria-label="${b.name} minus 1%">−</button><input type="range" id="f_${b.k}" min="0" max="100" step="1" value="${S.split[b.k]}" style="accent-color:${b.slider}" aria-label="${b.name} %"><button type="button" class="ib step" data-step="${b.k}" data-d="1" aria-label="${b.name} plus 1%">+</button></div></div>`).join('')}</div>
        <div class="card prev" id="preview"></div>`,
