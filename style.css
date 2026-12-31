@@ -315,6 +315,14 @@ body{background:var(--bg)}
 .cat{padding:8px 0}.cat small{grid-column:1/-1;font-size:13px;font-weight:700;color:var(--mute)}
 .sub{margin:-8px 0 10px;font-size:13px;font-weight:700;color:var(--mute)}
 
+/* what was put on a credit card, cycle by cycle */
+.cyc{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}.cyc h3{font-size:18px;margin-bottom:10px}
+.cyc summary,.cmore summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700;font-size:13px;color:var(--mute);list-style:none}.cyc summary::-webkit-details-marker{display:none}
+.cyc summary b{font:600 18px var(--hd);color:var(--ink)}.cyc>summary::after,.cmore summary::after{content:"";flex:none;width:8px;height:8px;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 4px 0 0}.cyc>summary span{margin-left:auto;text-align:right}details[open]>summary::after{transform:rotate(-135deg)!important;margin-top:4px!important}
+.cks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:6px}.cks small{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--mute)}.cks b{font:600 18px var(--hd)}
+.cks i{width:11px;height:11px;border-radius:4px;background:var(--cobalt)}.cks i.reward{background:var(--pink)}
+.it .v small.bk{color:light-dark(#127A50,#7BE3B6)}.it .v small.bk.reward{color:light-dark(#B4237A,var(--pink))}
+
 /* =========================================================
    NEW YEAR THEME – midnight sky, gold and fireworks
    ========================================================= */
