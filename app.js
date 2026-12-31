@@ -106,7 +106,11 @@ function calc(ym) {
   const billsNeed = billsPaid(ym, 'need'), billsReward = billsPaid(ym, 'reward');
   const actual = {commit: needs + debt + billsNeed, sav, reward: reward + billsReward, ef};
   const budget = Object.fromEntries(BUCKETS.map(b => [b.k, income * (+S.split[b.k] || 0) / 100]));
-  return {income, needs, debt, bills: billsNeed + billsReward, actual, budget, left: income - actual.commit - sav - actual.reward - ef, exp};
+  // Budgets go down when a credit card is used. Income only goes down when the card is paid, so nothing is taken twice.
+  const onCard = sum(exp.filter(x => x.method === 'Credit Card')) + state.bills.reduce((t, b) => t + (b.paid?.[ym]?.card ? +b.paid[ym].amount || 0 : 0), 0);
+  const cardPaid = state.cards.reduce((t, c) => t + sum((c.payments || []).filter(x => inMonth(x, ym))), 0);
+  const out = actual.commit + sav + actual.reward + ef - onCard + cardPaid;
+  return {income, needs, debt, bills: billsNeed + billsReward, actual, budget, onCard, cardPaid, out, left: income - out, exp};
 }
 const billsPaid = (ym, b) => state.bills.filter(x => (x.b || 'need') === b).reduce((t, x) => t + (+x.paid?.[ym]?.amount || 0), 0);
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -123,7 +127,7 @@ function cycleOf(c, ref = today()) {
   const stmt = at(0) <= ref ? at(0) : at(-1);
   // A statement added on the statement day itself has closed that cycle already.
   const k = at(0) < ref || (c.stmtFor === ref && at(0) === ref) ? 0 : -1;
-  return {stmt, prev: at(k - 1), last: at(k), next: at(k + 1)};
+  return {stmt, prev: at(k - 1), last: at(k), next: at(k + 1), at: n => at(k + n)};
 }
 function dueAfter(c, stmt) {
   const s = parse(stmt), D = +c.dueDay || 1;
@@ -262,7 +266,7 @@ function mood(c) {
   if (!c.income) return ['happy', "Hi! Add this month's income and let's go."];
   const over = BUCKETS.find(b => b.kind === 'spend' && c.actual[b.k] > c.budget[b.k]);
   if (over) return ['worried', `Uh-oh, ${over.short} is over budget.`];
-  if (c.left < 0) return ['worried', 'Spending more than came in this month.'];
+  if (c.left < 0) return ['worried', 'More went out than came in this month.'];
   if (c.actual.sav >= c.budget.sav && c.actual.ef >= c.budget.ef && c.budget.sav > 0) return ['star', 'Savings targets smashed! You rock.'];
   const near = BUCKETS.find(b => b.kind === 'spend' && c.budget[b.k] > 0 && c.actual[b.k] >= .9 * c.budget[b.k]);
   if (near) return ['worried', `Careful – ${near.short} is almost used up.`];
@@ -270,13 +274,13 @@ function mood(c) {
 }
 function rings(c) {
   const R = [62, 48, 34, 20];
-  const used = c.income > 0 ? (c.income - c.left) / c.income : 0;
+  const used = c.income > 0 ? c.out / c.income : 0;
   return `<svg class="rings" viewBox="0 0 140 140" role="img" aria-label="Bucket rings: ${BUCKETS.map(b => `${b.short} ${c.budget[b.k] ? pctTxt(c.actual[b.k] / c.budget[b.k]) : 0}%`).join(', ')}">
     ${BUCKETS.map((b, i) => {
       const r = R[i], L = 2 * Math.PI * r, p = c.budget[b.k] > 0 ? Math.min(c.actual[b.k] / c.budget[b.k], 1) : 0;
       return `<circle cx="70" cy="70" r="${r}" stroke="rgba(43,33,64,.12)"/><circle cx="70" cy="70" r="${r}" stroke="${b.ring}" stroke-dasharray="${L}" stroke-dashoffset="${L * (1 - p)}" transform="rotate(-90 70 70)" ${p ? '' : 'stroke-opacity="0"'}/>`;
     }).join('')}
-    <text x="70" y="75">${pctTxt(used)}%</text><text class="lbl" x="70" y="89">used</text></svg>`;
+    <text x="70" y="75">${pctTxt(used)}%</text><text class="lbl" x="70" y="89">paid out</text></svg>`;
 }
 function tile(b, c) {
   const bud = c.budget[b.k], act = c.actual[b.k], p = bud > 0 ? Math.min(act / bud, 1) : 0, rem = bud - act;
@@ -311,6 +315,7 @@ function summary(c, split) {
   }).join('');
   return `<div class="sum num"><div class="g h"><div>Budget</div><div>Used</div><div>Left</div></div>${rows}
     <div class="sr tot"><div class="k">Total<em>${tp}%</em></div><div class="g">${cell(rm0(tb))}${cell(rm0(tu))}${cell(rm0(tb - tu), '', tb - tu < 0 ? 'neg' : '')}</div></div></div>
+    ${c.onCard || c.cardPaid ? `<p class="sumline">Used includes ${rm0(c.onCard)} put on credit cards this month. ${c.cardPaid ? `Card payments of ${rm0(c.cardPaid)} came off your income, not your budgets.` : 'It comes off your income when you pay the card.'}</p>` : ''}
     ${c.income ? `<p class="sumline">Income ${rm0(c.income)}${tp !== 100 ? ` · <b class="${tp > 100 ? 'neg' : ''}">${tp > 100 ? `${tp - 100}% more than your income` : `${100 - tp}% not planned yet (${rm0(c.income * (100 - tp) / 100)})`}</b>` : ''}</p>` : `<p class="sumline">Add ${longMonth(ui.ym)}'s income to see amounts.</p>`}`;
 }
 function splitPreview() {
@@ -352,11 +357,11 @@ const views = {
     ${yearBanner()}
     <section class="hero ${isNY() ? 'night' : ''}" aria-label="This month">${isNY() ? fireworks() : ''}
       ${buddy(mood(c)[0], 'hb')}
-      <small>Still free in ${longMonth(ui.ym)}</small>
+      <small>Money left in ${longMonth(ui.ym)}</small>
       <div class="big num ${c.left < 0 ? 'neg' : ''}">${rm0(c.left)}</div>
       <div class="split">
         ${rings(c)}
-        <div class="row num"><div><span>Income</span>${rm0(c.income)}</div><div><span>Used</span>${rm0(c.income - c.left)}</div></div>
+        <div class="row num"><div><span>Income</span>${rm0(c.income)}</div><div><span>Paid out</span>${rm0(c.out)}</div>${c.onCard ? `<div><span>Put on card</span>${rm0(c.onCard)}</div>` : ''}</div>
       </div>
       <p class="say">${esc(mood(c)[1])}</p>
     </section>
@@ -459,14 +464,20 @@ const views = {
     <p class="empty" style="margin-top:12px">% paid off is measured against the original amount when you add it, otherwise against the balance when you started. Interest isn't counted, so update the balance from your statement now and then.</p>`;
   },
   cards() {
-    const cs = state.cards.map(c => ({c, ...cardInfo(c)}));
+    // Each card follows its own statement day. The month at the top picks that month's statement (January: the cycle that closes in January);
+    // the current month shows the cycle running today. The arrows on a card move that card alone.
+    const mth = s => +s.slice(0, 4) * 12 + +s.slice(5, 7);
+    const cs = state.cards.map(c => { const i = cardInfo(c), off = (ui.ym === today().slice(0, 7) ? 0 : mth(ui.ym) - mth(i.cy.next)) + (ui.cstep?.[c.id] || 0);
+      const from = i.cy.at(off), to = i.cy.at(off + 1), prev = i.cy.at(off - 1), now = cardItems(c, from, to);
+      return {c, ...i, off, from, to, prev, now, before: cardItems(c, prev, from), spentCycle: sum(now)}; });
+    const arrow = (c, n, l, p) => `<button class="ib" data-cstep="${esc(c.id)}" data-d="${n}" aria-label="${l} statement"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="${p}"/></svg></button>`;
     const tot = k => cs.reduce((t, x) => t + x[k], 0);
     return `
     <section class="hero pink"><small>Credit card balance (outstanding)</small><div class="big num">${rm0(tot('os'))}</div>
-      <div class="row num"><div><span>To pay</span>${rm0(tot('toPay'))}</div><div><span>Spent this cycle</span>${rm0(tot('spentCycle'))}</div>${cs.some(x => x.limit) ? `<div><span>Available</span>${rm0(tot('avail'))}</div>` : ''}</div>
+      <div class="row num"><div><span>To pay</span>${rm0(tot('toPay'))}</div><div><span>${cs.every(x => !x.off) ? 'Spent this cycle' : 'Spent in cycle'}</span>${rm0(tot('spentCycle'))}</div>${cs.some(x => x.limit) ? `<div><span>Available</span>${rm0(tot('avail'))}</div>` : ''}</div>
     </section>
     ${cs.length && lostItems().length ? `<section class="card"><h2>Not linked to a card</h2><p class="empty">${lostItems().length} credit card ${lostItems().length > 1 ? 'entries belong' : 'entry belongs'} to a card that isn't in the app any more. Choose the card to count ${lostItems().length > 1 ? 'them' : 'it'} on.</p>${cs.map(({c}) => `<button class="cta ghost" data-link="${esc(c.id)}">Add to ${esc(cardLabel(c))}</button>`).join('')}</section>` : ''}
-    ${cs.length ? cs.sort((a, b) => a.dueIn - b.dueIn).map(({c, cy, now, before, stmt, paid, spentCycle, os, toPay, due, dueIn, stale, limit, avail, util}) => `
+    ${cs.length ? cs.sort((a, b) => a.dueIn - b.dueIn).map(({c, cy, off, from, to, prev, now, before, stmt, paid, spentCycle, os, toPay, due, dueIn, stale, limit, avail, util}) => `
       <section class="ccard">
         <div class="plastic ${['#2B2140', '#14162B', '#3D5AFE'].includes(c.color) ? 'dk' : ''}" style="--cc:${c.color || '#3CCB8D'}">
           <div class="pt"><b>${esc(c.bank || 'Card')}</b><span>${esc(c.name || 'Credit card')}</span></div>
@@ -474,20 +485,20 @@ const views = {
           ${limit ? `<div class="ubar"><i style="width:${util * 100}%"></i></div><div class="pl num"><span>${pctTxt(util)}% used</span><span>${rm0(avail)} available of ${rm0(limit)}</span></div>` : ''}
         </div>
         <div class="ccgrid num">
-          <div><small>Spent this cycle</small><b>${rm(spentCycle)}</b><em>${cycleTxt(cy.last, cy.next)}</em></div>
+          <div><small>${off ? 'Spent in cycle' : 'Spent this cycle'}</small><b>${rm(spentCycle)}</b><em>${cycleTxt(from, to)}</em></div>
           <div><small>Statement balance</small><b>${c.stmtFor ? rm(stmt) : '–'}</b><em>${c.stmtFor ? `statement ${nice(c.stmtFor)}` : 'not added yet'}</em></div>
           <div><small>Still to pay</small><b class="${toPay > 0 && dueIn < 0 ? 'neg' : ''}">${c.stmtFor ? (toPay > 0 ? rm(toPay) : 'Paid') : '–'}</b><em>${paid ? `paid ${rm0(paid)} so far` : 'of statement'}</em></div>
           <div><small>Payment due</small><b class="${toPay > 0 && dueIn < 0 ? 'neg' : ''}">${nice(due)}</b><em>${toPay > 0 ? when(dueIn) : 'nothing due'}</em></div>
-          <div><small>Statement date</small><b>${ord(+c.stmtDay || 1)}</b><em>next ${nice(cy.stmt === cy.last ? cy.next : cy.stmt === today() ? iso(onDay(+today().slice(0, 4), +today().slice(5, 7), c.stmtDay)) : cy.next)}</em></div>
-          <div><small>Due date</small><b>${ord(+c.dueDay || 1)}</b><em>every month</em></div>
+          <div><small>Statement date</small><b>${ord(+c.stmtDay || 1)}</b><em>closes ${nice(to)}</em></div>
+          <div><small>Due date</small><b>${ord(+c.dueDay || 1)}</b><em>pay by ${nice(dueAfter(c, to))}</em></div>
         </div>
         ${stale ? `<p class="nudge">New statement since ${nice(cy.stmt)} – update the statement balance.</p>` : !c.stmtFor ? '<p class="nudge">Add your latest statement balance to see what you owe.</p>' : ''}
-        <div class="cyc"><h3>This cycle</h3>${now.length ? cardList(now) : `<p class="empty">Nothing yet for ${cycleTxt(cy.last, cy.next)}. Spending you log with this card shows here.</p>`}</div>
-        ${before.length ? `<details class="cyc"><summary><b>Last cycle</b><span class="num">${cycleTxt(cy.prev, cy.last)} · ${rm(sum(before))}</span></summary>${cardList(before)}</details>` : ''}
+        <div class="cyc"><div class="cyh"><h3>${longMonth(to.slice(0, 7))} statement${off ? '' : ' <span class="tchip">Now</span>'}</h3>${arrow(c, -1, 'Previous', 'M15 5l-7 7 7 7')}${arrow(c, 1, 'Next', 'M9 5l7 7-7 7')}</div><p class="cyd num">${cycleTxt(from, to)} · pay by ${nice(dueAfter(c, to))}</p>${now.length ? cardList(now) : `<p class="empty">${off < 0 ? 'Nothing was logged with this card in this cycle.' : 'Nothing yet. Spending you log with this card shows here.'}</p>`}</div>
+        ${before.length ? `<details class="cyc"><summary><b>${longMonth(from.slice(0, 7))} statement</b><span class="num">${rm(sum(before))}</span></summary>${cardList(before)}</details>` : ''}
         <div class="act"><button class="pay" data-ccpay="${esc(c.id)}">Record payment</button><button data-stmt="${esc(c.id)}">${stale || !c.stmtFor ? 'Add statement' : 'Statement'}</button><button data-edit="cards" data-id="${esc(c.id)}" style="flex:0 0 72px">Edit</button></div>
       </section>`).join('') : '<section class="card"><h2>No cards yet</h2><p class="empty">Add your credit card – bank, statement date and due date – then pick it when you log spending. The app adds up what you spend each cycle.</p></section>'}
     <button class="cta" data-go="addCard">Add a credit card</button>
-    <p class="empty" style="margin-top:12px">Outstanding = statement balance − payments + new spending since the statement. Interest and fees aren't included, so check it against your bank app. Card payments don't count as spending – your purchases already did.</p>`;
+    <p class="empty" style="margin-top:12px">Each card follows its own statement day. Change the month at the top to see that month's statement. Outstanding = statement balance − payments + new spending since the statement. Interest and fees aren't included, so check it against your bank app. Your Commitment and Self Rewards budgets go down when you use the card. Your income goes down when you record the payment, so nothing is counted twice.</p>`;
   },
   bills() {
     const ym = ui.ym, mon = MN[+ym.slice(5) - 1];
@@ -716,13 +727,14 @@ const open = {
     openSheet('ccpay', id, `Pay · ${esc(cardLabel(c))}`, [
       {id: 'amount', label: 'Amount paid (RM)', type: 'money', big: true, value: ci.toPay > 0 ? ci.toPay.toFixed(2) : '', ph: '0.00'},
       {id: 'date', label: 'Date paid', type: 'date', value: today()},
+      '<p class="empty">This comes off your income in the month you pay. Your budgets don\'t change, because they went down when you used the card.</p>',
       recent.length ? `<h3 style="font-size:17px;margin-top:14px">Recent payments</h3><ul class="list">${recent.map(p => `<li class="prow"><span class="num">${nice(p.date)}</span><b class="num">${rm(+p.amount)}</b><button type="button" class="ib" data-rmpay="${esc(c.id)}" data-i="${p.i}" aria-label="Remove payment of ${rm(+p.amount)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>`).join('')}</ul>` : '',
     ], async v => {
       const amount = money(v.amount);
       if (!(amount > 0)) return 'Enter an amount above 0.';
       await store.put('cards', {...c, payments: [...(c.payments || []), {amount, date: v.date || today()}]});
       confetti($('fab'));
-      toast(cardInfo({...c, payments: [...(c.payments || []), {amount, date: v.date || today()}]}).toPay <= 0 ? 'Statement paid in full!' : 'Payment recorded');
+      toast(cardInfo({...c, payments: [...(c.payments || []), {amount, date: v.date || today()}]}).toPay <= 0 ? `Statement paid. ${rm0(amount)} taken from income` : `${rm0(amount)} taken from income`);
     });
   },
   income(id) {
@@ -834,7 +846,7 @@ const open = {
 const catRow = (c, i) => `<div class="catrow"><input id="c_n${i}" value="${esc(c.name)}" aria-label="Category name" placeholder="Category"><select id="c_b${i}" aria-label="Bucket"><option value="need" ${c.b === 'need' ? 'selected' : ''}>Commitment</option><option value="reward" ${c.b === 'reward' ? 'selected' : ''}>Reward</option></select><button type="button" class="ib" data-rmcat aria-label="Remove category"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
 
 /* ---------- events ---------- */
-const shiftMonth = n => { const [y, m] = ui.ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); ui.ym = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; render(); };
+const shiftMonth = n => { const [y, m] = ui.ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); ui.ym = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; ui.cstep = {}; render(); };
 $('prev').onclick = () => shiftMonth(-1);
 $('next').onclick = () => shiftMonth(1);
 $('gear').onclick = () => open.settings();
@@ -848,7 +860,8 @@ document.addEventListener('click', async e => {
   else if (d.go) go[d.go]();
   else if (d.edit) open[d.edit](d.id);
   else if (d.filter) { ui.filter = d.filter; render(); }
-  else if (d.dview) { ui.dview = d.dview; render(); }
+  else if (d.cstep) { ui.cstep = {...ui.cstep, [d.cstep]: (ui.cstep?.[d.cstep] || 0) + +d.d}; render(); }
+  else if (d.dview) { ui.cstep = {}; ui.dview = d.dview; render(); }
   else if (d.jump) { if (d.jump === 'bills') ui.tab = 'bills'; else { ui.tab = 'debts'; ui.dview = d.jump; } render(); scrollTo(0, 0); }
   else if (d.link) { t.disabled = true; await linkLost(d.link); toast('Added to your card'); }
   else if (d.ccpay) open.ccpay(d.ccpay);
