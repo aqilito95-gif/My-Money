@@ -92,27 +92,40 @@ function restore(d) {
 }
 
 /* ---------- calculations ---------- */
-const inMonth = (x, ym) => (x.date || '').startsWith(ym);
+/* A salary that comes at the end of a month can be for the next one (`for` on the income entry). From that day on, everything
+   paid counts in the new month, while every entry keeps its real date. Card cycles and due dates always use the real date. */
+const nextYm = ym => { const [y, m] = ym.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${pad(m + 1)}`; };
+// The months that started early: {'2027-01': '2026-12-28'}.
+function starts() {
+  const o = {};
+  for (const x of state.income) if (x.for && x.date && x.for === nextYm(x.date.slice(0, 7)) && !(o[x.for] <= x.date)) o[x.for] = x.date;
+  return o;
+}
+const monthOf = (date, st = starts()) => { const m = (date || '').slice(0, 7); if (!m) return ''; const n = nextYm(m); return st[n] && date >= st[n] ? n : m; };
+const nowYm = () => monthOf(today());
+const inMonth = (x, ym, st) => (x.for || monthOf(x.date, st)) === ym;
+// Bills and loans are kept under the month they are for (k), but count in the month whose money paid them.
+const billsIn = (ym, st = starts()) => state.bills.flatMap(b => Object.entries(b.paid || {}).filter(([k, p]) => (p.m || (p.date ? monthOf(p.date, st) : k)) === ym).map(([, p]) => ({...p, b})));
+const loansIn = (ym, st = starts()) => state.debts.reduce((t, d) => t + Object.entries(d.pay || {}).reduce((a, [k, v]) => a + ((d.paidOn?.[k] ? monthOf(d.paidOn[k], st) : k) === ym ? +v || 0 : 0), 0), 0);
 const bucketOf = x => state.settings.cats.find(c => c.name === x.cat)?.b || x.b || 'need';
 function calc(ym) {
-  const S = state.settings;
-  const income = sum(state.income.filter(x => inMonth(x, ym)));
-  const exp = state.expenses.filter(x => inMonth(x, ym));
+  const S = state.settings, st = starts(), bills = billsIn(ym, st);
+  const income = sum(state.income.filter(x => inMonth(x, ym, st)));
+  const exp = state.expenses.filter(x => inMonth(x, ym, st));
   const needs = sum(exp.filter(x => bucketOf(x) === 'need'));
   const reward = sum(exp.filter(x => bucketOf(x) === 'reward'));
-  const debt = state.debts.reduce((t, d) => t + (+d.pay?.[ym] || 0), 0);
-  const sav = sum(state.savings.filter(x => x.kind === 'sav' && inMonth(x, ym)));
-  const ef = sum(state.savings.filter(x => x.kind === 'ef' && inMonth(x, ym)));
-  const billsNeed = billsPaid(ym, 'need'), billsReward = billsPaid(ym, 'reward');
+  const debt = loansIn(ym, st);
+  const sav = sum(state.savings.filter(x => x.kind === 'sav' && inMonth(x, ym, st)));
+  const ef = sum(state.savings.filter(x => x.kind === 'ef' && inMonth(x, ym, st)));
+  const billsReward = sum(bills.filter(p => p.b.b === 'reward')), billsNeed = sum(bills) - billsReward;
   const actual = {commit: needs + debt + billsNeed, sav, reward: reward + billsReward, ef};
   const budget = Object.fromEntries(BUCKETS.map(b => [b.k, income * (+S.split[b.k] || 0) / 100]));
   // Budgets go down when a credit card is used. Income only goes down when the card is paid, so nothing is taken twice.
-  const onCard = sum(exp.filter(x => x.method === 'Credit Card')) + state.bills.reduce((t, b) => t + (b.paid?.[ym]?.card ? +b.paid[ym].amount || 0 : 0), 0);
-  const cardPaid = state.cards.reduce((t, c) => t + sum((c.payments || []).filter(x => inMonth(x, ym))), 0);
+  const onCard = sum(exp.filter(x => x.method === 'Credit Card')) + sum(bills.filter(p => p.card));
+  const cardPaid = state.cards.reduce((t, c) => t + sum((c.payments || []).filter(x => inMonth(x, ym, st))), 0);
   const out = actual.commit + sav + actual.reward + ef - onCard + cardPaid;
-  return {income, needs, debt, bills: billsNeed + billsReward, actual, budget, onCard, cardPaid, out, left: income - out, exp};
+  return {income, needs, debt, bills: billsNeed + billsReward, actual, budget, onCard, cardPaid, out, left: income - out, exp, from: st[ym] || ''};
 }
-const billsPaid = (ym, b) => state.bills.filter(x => (x.b || 'need') === b).reduce((t, x) => t + (+x.paid?.[ym]?.amount || 0), 0);
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const onDay = (y, m, day) => new Date(y, m, Math.min(Math.max(+day || 1, 1), new Date(y, m + 1, 0).getDate()));
 const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -331,8 +344,7 @@ function expItem(x) {
     <span class="v num">${rm(+x.amount)}</span></button></li>`;
 }
 function dueSoon() {
-  const ym = today().slice(0, 7);
-  if (ui.ym !== ym) return '';
+  if (ui.ym !== nowYm()) return '';
   const items = [];
   for (const b of state.bills) { const n = daysTo(nextDue(b)); if (n <= 7) items.push({n, name: b.name, what: 'Bill', amt: +b.amount || 0, go: 'bills'}); }
   for (const d of state.debts) { if (d.due && debtInfo(d).rem > 0) { const n = daysTo(nextDue(d)); if (n <= 7) items.push({n, name: d.name, what: 'Loan', amt: +d.monthly || 0, go: 'loans'}); } }
@@ -357,7 +369,7 @@ const views = {
     ${yearBanner()}
     <section class="hero ${isNY() ? 'night' : ''}" aria-label="This month">${isNY() ? fireworks() : ''}
       ${buddy(mood(c)[0], 'hb')}
-      <small>Money left in ${longMonth(ui.ym)}</small>
+      <small>Money left in ${longMonth(ui.ym)}${c.from ? ` · from ${nice(c.from)}` : ''}</small>
       <div class="big num ${c.left < 0 ? 'neg' : ''}">${rm0(c.left)}</div>
       <div class="split">
         ${rings(c)}
@@ -389,8 +401,8 @@ const views = {
     const total = sum(list), of = catBase(c, cats.map(([, o]) => ({v: o.v, reward: o.b === 'reward'})));
     const groups = {};
     for (const x of sortDesc(list)) (groups[x.date] ||= []).push(x);
-    const billItems = state.bills.filter(b => b.paid?.[ui.ym] && (ui.filter === 'all' || (b.b || 'need') === ui.filter))
-      .map(b => ({amount: +b.paid[ui.ym].amount || 0, method: b.method, bank: b.bank, cardId: b.paid[ui.ym].card || b.cardId}));
+    const billItems = billsIn(ui.ym).filter(p => ui.filter === 'all' || (p.b.b || 'need') === ui.filter)
+      .map(p => ({amount: +p.amount || 0, method: p.b.method, bank: p.b.bank, cardId: p.card || p.b.cardId}));
     const src = bySource([...list, ...billItems]), srcTot = src.reduce((t, o) => t + o.total, 0) || 1;
     const srcCols = ['', 'reward', 'lime', 'aqua', 'peri'];
     const chip = (k, l) => `<button class="chip" data-filter="${k}" aria-pressed="${ui.filter === k}">${l}</button>`;
@@ -467,7 +479,7 @@ const views = {
     // Each card follows its own statement day. The month at the top picks that month's statement (January: the cycle that closes in January);
     // the current month shows the cycle running today. The arrows on a card move that card alone.
     const mth = s => +s.slice(0, 4) * 12 + +s.slice(5, 7);
-    const cs = state.cards.map(c => { const i = cardInfo(c), off = (ui.ym === today().slice(0, 7) ? 0 : mth(ui.ym) - mth(i.cy.next)) + (ui.cstep?.[c.id] || 0);
+    const cs = state.cards.map(c => { const i = cardInfo(c), off = (ui.ym === nowYm() ? 0 : mth(ui.ym) - mth(i.cy.next)) + (ui.cstep?.[c.id] || 0);
       const from = i.cy.at(off), to = i.cy.at(off + 1), prev = i.cy.at(off - 1), now = cardItems(c, from, to);
       return {c, ...i, off, from, to, prev, now, before: cardItems(c, prev, from), spentCycle: sum(now)}; });
     const arrow = (c, n, l, p) => `<button class="ib" data-cstep="${esc(c.id)}" data-d="${n}" aria-label="${l} statement"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="${p}"/></svg></button>`;
@@ -618,7 +630,10 @@ const vals = () => Object.fromEntries([...$('sheet').querySelectorAll('[id^=f_]'
 const money = s => { const n = parseFloat(String(s).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? Math.round(n * 100) / 100 : NaN; };
 function closeSheet() { $('scrim').classList.remove('on'); $('sheet').innerHTML = ''; cur = null; }
 let tt; function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 1900); }
-const defDate = () => today().startsWith(ui.ym) ? today() : ui.ym + '-01';
+const defDate = () => ui.ym === nowYm() ? today() : ui.ym + '-01';
+// Paid today when this month's money is in use; otherwise it is filed under the month on screen.
+const paidWhen = due => today().startsWith(ui.ym) || nowYm() === ui.ym ? {date: today()} : {date: iso(onDay(+ui.ym.slice(0, 4), +ui.ym.slice(5) - 1, due || 1)), m: ui.ym};
+const counted = date => { const m = monthOf(date); return m && m !== ui.ym ? `Counted in ${longMonth(m)}` : ''; };
 const find = (c, id) => state[c].find(x => x.id === id);
 
 const payFields = x => [
@@ -636,6 +651,31 @@ function wirePay() {
 function wireDue(was, day) {
   const hint = () => { const d = $('f_due').value; $('dueHint').textContent = d ? `${daysLeft(daysTo(d))}. Repeats every month on the ${ord(d === was ? +day || 1 : +d.slice(8))}.` : 'Pick the next date you need to pay. It repeats every month.'; };
   $('f_due').addEventListener('input', hint); hint();
+}
+// Salary at the end of a month is taken as next month's, unless the last one like it was kept in its own month.
+function wireFor(x) {
+  const box = $('f_for').parentElement, [same, next] = box.querySelectorAll('button');
+  let touched = false;
+  const guess = date => {
+    const m = date.slice(0, 7);
+    if (x && date === x.date) return x.for && x.for !== m ? 'next' : 'same';
+    if (ui.ym === nextYm(m)) return 'next';
+    if (+date.slice(8) < 25) return 'same';
+    const last = sortDesc(state.income.filter(i => i.id !== x?.id && i.type === 'Salary' && i.for && +i.date.slice(8) >= 25))[0];
+    return last && last.for === last.date.slice(0, 7) ? 'same' : 'next';
+  };
+  const upd = () => {
+    const date = $('f_date').value, on = $('f_type').value === 'Salary' && !!date;
+    box.hidden = $('forHint').hidden = !on; if (!on) return;
+    const m = date.slice(0, 7), n = nextYm(m);
+    if (!touched) $('f_for').value = guess(date);
+    const v = $('f_for').value;
+    same.textContent = longMonth(m); next.textContent = longMonth(n);
+    same.setAttribute('aria-pressed', v !== 'next'); next.setAttribute('aria-pressed', v === 'next');
+    $('forHint').textContent = v === 'next' ? `From ${nice(date)}, what you spend and pay comes off ${longMonth(n)}. The real dates stay.` : `Counts in ${longMonth(m)}, like the date.`;
+  };
+  box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; touched = true; $('f_for').value = b.dataset.val; upd(); });
+  $('f_date').addEventListener('input', upd); $('f_type').addEventListener('change', upd); upd();
 }
 const BANK_METHODS = ['Debit Card', 'Online Transfer'];
 const payOf = v => ({method: v.method, bank: BANK_METHODS.includes(v.method) ? v.bank : '', cardId: v.method === 'Credit Card' ? v.card : ''});
@@ -659,7 +699,7 @@ const open = {
       await store.put('expenses', {id: id || uid(), amount, cat: v.cat, b: state.settings.cats.find(c => c.name === v.cat)?.b || 'need', note: v.note, date: v.date, ...payOf(v), t: x?.t || Date.now()});
       rememberPay(v);
       const cc = v.method === 'Credit Card' && find('cards', v.card), cy = cc && cycleOf(cc);
-      toast(cc ? `${cardLabel(cc)}: ${v.date > cy.next ? 'later cycle' : v.date > cy.last ? 'added to this cycle' : v.date > cy.prev ? 'added to last cycle' : 'older cycle'}` : id ? 'Updated' : 'Logged – nice one');
+      toast(cc ? `${cardLabel(cc)}: ${v.date > cy.next ? 'later cycle' : v.date > cy.last ? 'added to this cycle' : v.date > cy.prev ? 'added to last cycle' : 'older cycle'}` : counted(v.date) || (id ? 'Updated' : 'Logged – nice one'));
     }, id && (() => store.del('expenses', id)));
     wirePay();
   },
@@ -727,14 +767,14 @@ const open = {
     openSheet('ccpay', id, `Pay · ${esc(cardLabel(c))}`, [
       {id: 'amount', label: 'Amount paid (RM)', type: 'money', big: true, value: ci.toPay > 0 ? ci.toPay.toFixed(2) : '', ph: '0.00'},
       {id: 'date', label: 'Date paid', type: 'date', value: today()},
-      '<p class="empty">This comes off your income in the month you pay. Your budgets don\'t change, because they went down when you used the card.</p>',
+      '<p class="empty">This comes off your income in the month you pay, or the next month once that salary is in. Your budgets don\'t change, because they went down when you used the card.</p>',
       recent.length ? `<h3 style="font-size:17px;margin-top:14px">Recent payments</h3><ul class="list">${recent.map(p => `<li class="prow"><span class="num">${nice(p.date)}</span><b class="num">${rm(+p.amount)}</b><button type="button" class="ib" data-rmpay="${esc(c.id)}" data-i="${p.i}" aria-label="Remove payment of ${rm(+p.amount)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>`).join('')}</ul>` : '',
     ], async v => {
       const amount = money(v.amount);
       if (!(amount > 0)) return 'Enter an amount above 0.';
       await store.put('cards', {...c, payments: [...(c.payments || []), {amount, date: v.date || today()}]});
       confetti($('fab'));
-      toast(cardInfo({...c, payments: [...(c.payments || []), {amount, date: v.date || today()}]}).toPay <= 0 ? `Statement paid. ${rm0(amount)} taken from income` : `${rm0(amount)} taken from income`);
+      toast(cardInfo({...c, payments: [...(c.payments || []), {amount, date: v.date || today()}]}).toPay <= 0 ? `Statement paid from ${longMonth(monthOf(v.date || today()))}'s income` : `${rm0(amount)} taken from ${longMonth(monthOf(v.date || today()))}'s income`);
     });
   },
   income(id) {
@@ -743,15 +783,20 @@ const open = {
       {id: 'amount', label: 'Amount (RM)', type: 'money', big: true, value: x?.amount ?? '', ph: '0.00'},
       {id: 'type', label: 'Type', type: 'select', options: INCOME_TYPES, value: x?.type ?? 'Salary'},
       [{id: 'date', label: 'Date received', type: 'date', value: x?.date ?? defDate()}, {id: 'note', label: 'Note', type: 'text', value: x?.note ?? '', ph: 'e.g. Dec salary'}],
+      {id: 'for', label: 'This salary is for', type: 'seg', options: [['same', ''], ['next', '']], value: 'same'},
+      '<p class="empty" id="forHint" role="status"></p>',
       '<p class="empty">Use take-home pay (after EPF, SOCSO, EIS and PCB).</p>',
     ], async v => {
       const amount = money(v.amount);
       if (!(amount > 0)) return 'Enter an amount above 0.';
       if (!v.date) return 'Pick a date.';
-      await store.put('income', {id: id || uid(), amount, type: v.type, date: v.date, note: v.note, t: x?.t || Date.now()});
+      const m = v.date.slice(0, 7), pay = v.type === 'Salary' ? (v.for === 'next' ? nextYm(m) : m) : '';
+      if (pay) ui.ym = pay;
+      await store.put('income', {id: id || uid(), amount, type: v.type, date: v.date, ...(pay ? {for: pay} : {}), note: v.note, t: x?.t || Date.now()});
       if (!id) confetti($('fab'));
-      toast(id ? 'Updated' : 'Payday! Income added');
+      toast(pay ? `Salary added to ${longMonth(pay)}` : counted(v.date) || (id ? 'Updated' : 'Payday! Income added'));
     }, id && (() => store.del('income', id)));
+    wireFor(x);
   },
   debts(id) {
     const d = id ? find('debts', id) : null, was = d?.due ? nextDue(d) : '';
@@ -768,7 +813,7 @@ const open = {
       const n = k => { const x = money(v[k]); return isFinite(x) ? x : ''; };
       const pay = {...(d?.pay || {})};
       if (d) { const p = money(v.paidNow); if (p > 0) pay[ui.ym] = p; else delete pay[ui.ym]; }
-      await store.put('debts', {id: id || uid(), name: v.name, type: v.type, lender: v.lender, balance: n('balance'), monthly: n('monthly'), ...(v.due === was ? {due: d?.due ?? '', ...(d?.from ? {from: d.from} : {})} : v.due ? {due: +v.due.slice(8), from: v.due.slice(0, 7)} : {due: ''}), rate: n('rate'), original: n('original'), end: v.end, pay});
+      await store.put('debts', {id: id || uid(), name: v.name, type: v.type, lender: v.lender, balance: n('balance'), monthly: n('monthly'), ...(v.due === was ? {due: d?.due ?? '', ...(d?.from ? {from: d.from} : {})} : v.due ? {due: +v.due.slice(8), from: v.due.slice(0, 7)} : {due: ''}), rate: n('rate'), original: n('original'), end: v.end, pay, ...(d?.paidOn ? {paidOn: d.paidOn} : {})});
       toast(id ? 'Updated' : 'Debt added – let\'s crush it');
     }, id && (() => store.del('debts', id)));
     wireDue(was, d?.due);
@@ -870,11 +915,11 @@ document.addEventListener('click', async e => {
   else if (d.bpay || d.bunpay) {
     const b = find('bills', d.bpay || d.bunpay); if (!b) return;
     const paid = {...(b.paid || {})};
-    if (d.bpay) { const td = today(); paid[ui.ym] = {amount: +b.amount || 0, date: td.startsWith(ui.ym) ? td : iso(onDay(+ui.ym.slice(0, 4), +ui.ym.slice(5) - 1, b.due || 1)), card: b.method === 'Credit Card' ? b.cardId || '' : ''}; confetti(t); }
+    if (d.bpay) { paid[ui.ym] = {amount: +b.amount || 0, ...paidWhen(b.due), card: b.method === 'Credit Card' ? b.cardId || '' : ''}; confetti(t); }
     else delete paid[ui.ym];
     t.disabled = true;
     await store.put('bills', {...b, paid}).catch(() => {});
-    toast(d.bpay ? `${b.name} paid` : 'Payment removed');
+    toast(d.bpay ? `${b.name} paid${paid[ui.ym].m ? '' : counted(paid[ui.ym].date) && ' · ' + counted(paid[ui.ym].date)}` : 'Payment removed');
   }
   else if ('close' in d) closeSheet();
   else if ('rmcat' in d) t.parentElement.remove();
@@ -883,11 +928,12 @@ document.addEventListener('click', async e => {
   else if (d.pay || d.unpay) {
     const x = find('debts', d.pay || d.unpay); if (!x) return;
     const pay = {...(x.pay || {})};
-    if (d.pay) pay[ui.ym] = +x.monthly || 0; else delete pay[ui.ym];
+    const paidOn = {...(x.paidOn || {})}, w = paidWhen(x.due);
+    if (d.pay) { pay[ui.ym] = +x.monthly || 0; if (w.m) delete paidOn[ui.ym]; else paidOn[ui.ym] = w.date; } else { delete pay[ui.ym]; delete paidOn[ui.ym]; }
     if (d.pay && !pay[ui.ym]) { open.debts(x.id); return; }
     if (d.pay) confetti(t);
     t.disabled = true;
-    await store.put('debts', {...x, pay}).catch(() => {});
+    await store.put('debts', {...x, pay, paidOn}).catch(() => {});
     const p = debtInfo({...x, pay}).pct;
     toast(d.pay ? (p >= 1 ? 'Debt-free! Amazing' : `Paid! ${pctTxt(p)}% done`) : 'Payment removed');
   }
@@ -897,6 +943,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && cur) closeSheet(); 
 /* ---------- start ---------- */
 document.body.insertAdjacentHTML('afterbegin', `<div class="sky" aria-hidden="true"><svg viewBox="0 0 560 640">${burst(120, 70, 44, '#FFCB45', 'b')}${burst(330, 30, 34, '#FF86B4')}${burst(470, 96, 48, '#86C5FF', 'c')}${burst(60, 300, 40, '#C3B1FF', 'c')}${burst(505, 380, 44, '#FFCB45')}</svg></div>`);
 load();
+ui.ym = nowYm();
 render();
 setStatus('');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
